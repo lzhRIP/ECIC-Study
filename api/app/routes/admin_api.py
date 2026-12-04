@@ -13,18 +13,16 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.exc import IntegrityError
 
 from app import db
-from app.models.forum import ForumComment, ForumPost, ForumRating, ForumVote
+from app.models.forum import ForumComment, ForumPost
 from app.models.hub import ContentAttachment, ContentComment, ContentItem
 from app.models.moderation import (
     Appeal,
     Ban,
-    DeletionRecord,
-    EditRecord,
     EditRequest,
     Report,
 )
 from app.models.user import User
-from app.routes.hub import MODULES
+from app.services import content_lifecycle
 from app.services.access import (
     active_ban,
     admin_required,
@@ -33,7 +31,7 @@ from app.services.access import (
     online_payload,
     role_label,
 )
-from app.services.attachment_storage import delete_stored_object
+from app.services.content_query import MODULES, like_pattern
 from app.services.moderation import (
     SETTING_RULES,
     SETTING_WORDS_HIGH,
@@ -44,7 +42,6 @@ from app.services.moderation import (
     ban_user,
     get_setting,
     reject_page,
-    record_deletion,
     set_setting,
 )
 
@@ -238,14 +235,6 @@ def _user_payload(user, now=None):
     }
 
 
-def _delete_stored(names):
-    for stored_name in names:
-        try:
-            delete_stored_object(stored_name)
-        except Exception:
-            current_app.logger.exception('Failed to delete stored attachment %s', stored_name)
-
-
 # ---------- 概览 / 在线 ----------
 
 @bp.route('/overview', methods=['GET'])
@@ -309,10 +298,10 @@ def list_pages():
     if status in PAGE_STATUS_LABELS:
         query = query.filter(ContentItem.status == status)
     if keyword:
-        like = f'%{keyword}%'
+        like = like_pattern(keyword)
         query = query.filter(or_(
-            ContentItem.title.ilike(like),
-            ContentItem.body.ilike(like),
+            ContentItem.title.ilike(like, escape='\\'),
+            ContentItem.body.ilike(like, escape='\\'),
         ))
     pagination = query.order_by(
         ContentItem.submitted_at.desc().nullslast(),
@@ -374,17 +363,11 @@ def delete_page_view(page_id):
     item = db.session.get(ContentItem, page_id)
     if not item or item.module not in MODULES:
         return jsonify({'msg': '页面不存在'}), 404
-    reason = str(_json().get('reason') or '').strip()
-    if not reason:
-        return jsonify({'msg': '删除必须给出理由，理由会公开发布到公示栏'}), 400
-    stored_names = [attachment.stored_name for attachment in item.attachments.all()]
-    for comment in item.comments.all():
-        stored_names.extend(attachment.stored_name for attachment in comment.attachments.all())
-    EditRequest.query.filter_by(page_id=item.id).delete(synchronize_session=False)
-    record_deletion(admin, 'page', item.title, reason)
-    db.session.delete(item)
-    db.session.commit()
-    _delete_stored(stored_names)
+    reason = _json().get('reason')
+    try:
+        content_lifecycle.delete_page(item, admin, reason, as_moderator=True)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
     return jsonify({'msg': '页面已删除，删除记录已公示'}), 200
 
 
@@ -395,15 +378,11 @@ def delete_hub_comment_view(comment_id):
     comment = db.session.get(ContentComment, comment_id)
     if not comment:
         return jsonify({'msg': '评论不存在'}), 404
-    reason = str(_json().get('reason') or '').strip()
-    if not reason:
-        return jsonify({'msg': '删除必须给出理由，理由会公开发布到公示栏'}), 400
-    title = f'页面评论（{comment.content.title if comment.content else ""}）：{(comment.body or "")[:40]}'
-    stored_names = [attachment.stored_name for attachment in comment.attachments.all()]
-    record_deletion(admin, 'hub_comment', title, reason)
-    db.session.delete(comment)
-    db.session.commit()
-    _delete_stored(stored_names)
+    reason = _json().get('reason')
+    try:
+        content_lifecycle.delete_hub_comment(comment, admin, reason, as_moderator=True)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
     return jsonify({'msg': '评论已删除，删除记录已公示'}), 200
 
 
@@ -414,12 +393,11 @@ def delete_forum_post_view(post_id):
     post = db.session.get(ForumPost, post_id)
     if not post:
         return jsonify({'msg': '论坛内容不存在'}), 404
-    reason = str(_json().get('reason') or '').strip()
-    if not reason:
-        return jsonify({'msg': '删除必须给出理由，理由会公开发布到公示栏'}), 400
-    record_deletion(admin, 'forum_post', post.title, reason)
-    db.session.delete(post)
-    db.session.commit()
+    reason = _json().get('reason')
+    try:
+        content_lifecycle.delete_forum_post(post, admin, reason, as_moderator=True)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
     return jsonify({'msg': '论坛内容已删除，删除记录已公示'}), 200
 
 
@@ -430,13 +408,11 @@ def delete_forum_comment_view(comment_id):
     comment = db.session.get(ForumComment, comment_id)
     if not comment:
         return jsonify({'msg': '评论不存在'}), 404
-    reason = str(_json().get('reason') or '').strip()
-    if not reason:
-        return jsonify({'msg': '删除必须给出理由，理由会公开发布到公示栏'}), 400
-    title = f'论坛评论：{(comment.body or "")[:40]}'
-    record_deletion(admin, 'forum_comment', title, reason)
-    db.session.delete(comment)
-    db.session.commit()
+    reason = _json().get('reason')
+    try:
+        content_lifecycle.delete_forum_comment(comment, admin, reason, as_moderator=True)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
     return jsonify({'msg': '评论已删除，删除记录已公示'}), 200
 
 
@@ -729,11 +705,11 @@ def list_users():
     if not include_guest:
         query = query.filter(User.role != 'guest')
     if keyword:
-        like = f'%{keyword}%'
+        like = like_pattern(keyword)
         query = query.filter(or_(
-            User.username.ilike(like),
-            User.nickname.ilike(like),
-            User.description.ilike(like),
+            User.username.ilike(like, escape='\\'),
+            User.nickname.ilike(like, escape='\\'),
+            User.description.ilike(like, escape='\\'),
         ))
     pagination = query.order_by(User.id.asc()).paginate(
         page=page, per_page=per_page, error_out=False,
@@ -857,81 +833,12 @@ def delete_user(user_id):
     if data.get('confirm') is not True:
         return jsonify({'msg': '请在确认框再次确认删除'}), 400
 
-    stored_names = _purge_user(target)
-    db.session.commit()
-    _delete_stored(stored_names)
-    return jsonify({'msg': f'用户 {target.username} 及其发布的内容已删除'}), 200
-
-
-def _purge_user(target):
-    """删除用户及其发布内容，返回待清理的附件存储名。"""
-    stored_names = []
-    items = ContentItem.query.filter_by(author_id=target.id).all()
-    item_ids = [item.id for item in items]
-    for item in items:
-        stored_names.extend(attachment.stored_name for attachment in item.attachments.all())
-        for comment in item.comments.all():
-            stored_names.extend(attachment.stored_name for attachment in comment.attachments.all())
-    comments = ContentComment.query.filter(
-        ContentComment.author_id == target.id,
-        ~ContentComment.content_id.in_(item_ids),
-    ).all() if item_ids else ContentComment.query.filter_by(author_id=target.id).all()
-    for comment in comments:
-        stored_names.extend(attachment.stored_name for attachment in comment.attachments.all())
-        db.session.delete(comment)
-    for item in items:
-        db.session.delete(item)
-    if item_ids:
-        EditRequest.query.filter(
-            EditRequest.page_id.in_(item_ids),
-        ).delete(synchronize_session=False)
-
-    for comment in ForumComment.query.filter_by(author_id=target.id).all():
-        db.session.delete(comment)
-    for post in ForumPost.query.filter_by(author_id=target.id).all():
-        db.session.delete(post)
-    ForumVote.query.filter_by(voter_id=target.id).delete(synchronize_session=False)
-    ForumRating.query.filter_by(rater_id=target.id).delete(synchronize_session=False)
-    from app.models.hub import ContentReaction
-    ContentReaction.query.filter_by(user_id=target.id).delete(synchronize_session=False)
-
-    EditRequest.query.filter_by(requester_id=target.id).delete(synchronize_session=False)
-    # 公示栏的编辑记录保留文字快照，只断开用户外键
-    EditRecord.query.filter_by(editor_id=target.id).update(
-        {'editor_id': None}, synchronize_session=False,
-    )
-    Appeal.query.filter_by(appellant_id=target.id).delete(synchronize_session=False)
-    Ban.query.filter_by(user_id=target.id).delete(synchronize_session=False)
-    Report.query.filter(or_(
-        Report.reporter_id == target.id,
-        Report.target_author_id == target.id,
-    )).delete(synchronize_session=False)
-
-    # 目标账号即使曾被降级，也可能留下审批/处置类外键；保留记录文字，断开引用
-    ContentItem.query.filter_by(reviewed_by_id=target.id).update(
-        {'reviewed_by_id': None}, synchronize_session=False,
-    )
-    ContentComment.query.filter_by(hidden_by_id=target.id).update(
-        {'hidden_by_id': None}, synchronize_session=False,
-    )
-    Report.query.filter_by(handled_by_id=target.id).update(
-        {'handled_by_id': None}, synchronize_session=False,
-    )
-    Ban.query.filter_by(banned_by_id=target.id).update(
-        {'banned_by_id': None}, synchronize_session=False,
-    )
-    Appeal.query.filter_by(reviewed_by_id=target.id).update(
-        {'reviewed_by_id': None}, synchronize_session=False,
-    )
-    EditRequest.query.filter_by(reviewed_by_id=target.id).update(
-        {'reviewed_by_id': None}, synchronize_session=False,
-    )
-    DeletionRecord.query.filter_by(admin_id=target.id).update(
-        {'admin_id': None}, synchronize_session=False,
-    )
-
-    db.session.delete(target)
-    return stored_names
+    username = target.username
+    try:
+        content_lifecycle.purge_user(target)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
+    return jsonify({'msg': f'用户 {username} 及其发布的内容已删除'}), 200
 
 
 # ---------- 导入成员名单 ----------

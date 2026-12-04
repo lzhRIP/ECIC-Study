@@ -5,17 +5,14 @@ from sqlalchemy import func, or_
 from app import db
 from app.models.forum import ForumComment, ForumOption, ForumPost, ForumRating, ForumVote
 from app.models.user import User
-from app.services.access import write_guard
-from app.services.moderation import check_high, flag_low, record_deletion
+from app.services import content_lifecycle
+from app.services.access import iso, write_guard
+from app.services.content_query import can_view_forum_post, like_pattern
+from app.services.moderation import check_high, flag_low
 
 
 bp = Blueprint('forum', __name__, url_prefix='/api/forum')
 
-
-def _like_pattern(keyword):
-    """把用户输入转成 LIKE 模式，转义通配符，避免搜 % 或 _ 时命中全表。"""
-    escaped = keyword.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-    return f'%{escaped}%'
 
 KINDS = {'post', 'poll', 'rating'}
 CATEGORIES = {'闲聊', '提问', '资料', '活动', '其他', '打分'}
@@ -169,7 +166,7 @@ def _serialize_many(posts, viewer_id):
             'author_role': author_role,
             'author_id': None if post.anonymous else post.author_id,
             'mine': bool(viewer_id and post.author_id == viewer_id),
-            'created_at': post.created_at.isoformat() + 'Z' if post.created_at else None,
+            'created_at': iso(post.created_at),
             'comment_count': comment_counts.get(post.id, 0),
             'options': [
                 {'id': option.id, 'label': option.label, 'votes': counts.get(option.id, 0)}
@@ -204,7 +201,7 @@ def list_posts():
 
     keyword = (request.args.get('q') or '').strip()
     if keyword:
-        like = _like_pattern(keyword)
+        like = like_pattern(keyword)
         query = query.filter(or_(
             ForumPost.title.ilike(like, escape='\\'),
             ForumPost.body.ilike(like, escape='\\'),
@@ -304,15 +301,12 @@ def delete_post(post_id):
     post = db.session.get(ForumPost, post_id)
     if not post:
         return jsonify({'error': '内容不存在。'}), 404
-    if post.author_id != user.id and user.role != 'admin':
-        return jsonify({'error': '只能删除自己发布的内容。'}), 403
-    if user.role == 'admin' and post.author_id != user.id:
-        reason = str((request.get_json(silent=True) or {}).get('reason') or '').strip()
-        if not reason:
-            return jsonify({'error': '管理员删除必须给出理由，理由会公开发布到公示栏。'}), 400
-        record_deletion(user, 'forum_post', post.title, reason)
-    db.session.delete(post)
-    db.session.commit()
+    data = request.get_json(silent=True)
+    reason = data.get('reason') if isinstance(data, dict) else None
+    try:
+        content_lifecycle.delete_forum_post(post, user, reason)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'error': error.message}), error.status_code
     return jsonify({'ok': True}), 200
 
 
@@ -323,9 +317,9 @@ def vote(post_id):
     guard = write_guard(user)
     if guard:
         return guard
-    post = db.session.get(ForumPost, post_id)
-    if not post or post.kind != 'poll':
-        return jsonify({'error': '这不是投票帖。'}), 404
+    post, error = _get_interaction_post(post_id, user, 'poll')
+    if error:
+        return error
 
     data = request.get_json(silent=True) or {}
     try:
@@ -345,11 +339,14 @@ def vote(post_id):
     return jsonify({'post': _serialize(post, user.id)}), 200
 
 
-def _get_rating_post(post_id):
+def _get_interaction_post(post_id, viewer, kind):
     post = db.session.get(ForumPost, post_id)
-    if not post or post.kind != 'rating':
-        return None
-    return post
+    if post and not can_view_forum_post(post, viewer):
+        return None, (jsonify({'error': '内容不存在。'}), 404)
+    if not post or post.kind != kind:
+        wrong_kind = {'poll': '这不是投票帖。', 'rating': '这不是打分帖。'}
+        return None, (jsonify({'error': wrong_kind[kind]}), 404)
+    return post, None
 
 
 @bp.route('/posts/<int:post_id>/rate', methods=['POST'])
@@ -359,9 +356,9 @@ def rate_post(post_id):
     guard = write_guard(user)
     if guard:
         return guard
-    post = _get_rating_post(post_id)
-    if not post:
-        return jsonify({'error': '这不是打分帖。'}), 404
+    post, error = _get_interaction_post(post_id, user, 'rating')
+    if error:
+        return error
 
     data = request.get_json(silent=True) or {}
     try:
@@ -393,9 +390,9 @@ def cancel_rating(post_id):
     guard = write_guard(user)
     if guard:
         return guard
-    post = _get_rating_post(post_id)
-    if not post:
-        return jsonify({'error': '这不是打分帖。'}), 404
+    post, error = _get_interaction_post(post_id, user, 'rating')
+    if error:
+        return error
     rating = ForumRating.query.filter_by(post_id=post.id, rater_id=user.id).first()
     if rating:
         db.session.delete(rating)
@@ -408,11 +405,9 @@ def cancel_rating(post_id):
 def list_ratings(post_id):
     user = _current_user()
     viewer_id = user.id if user else None
-    post = _get_rating_post(post_id)
-    if not post:
-        return jsonify({'error': '这不是打分帖。'}), 404
-    if post.is_hidden and not (user and user.role == 'admin'):
-        return jsonify({'error': '内容不存在。'}), 404
+    post, error = _get_interaction_post(post_id, user, 'rating')
+    if error:
+        return error
     ratings = ForumRating.query.filter_by(post_id=post.id).order_by(ForumRating.updated_at.asc()).limit(500).all()
     return jsonify({
         'summary': _rating_summary(post.id, viewer_id),
@@ -425,7 +420,7 @@ def list_ratings(post_id):
                     rating.rater.real_name or rating.rater.nickname or rating.rater.username
                 ),
                 'mine': bool(viewer_id and rating.rater_id == viewer_id),
-                'updated_at': rating.updated_at.isoformat() + 'Z' if rating.updated_at else None,
+                'updated_at': iso(rating.updated_at),
             }
             for rating in ratings
         ],
@@ -440,9 +435,7 @@ def add_comment(post_id):
     if guard:
         return guard
     post = db.session.get(ForumPost, post_id)
-    if not post:
-        return jsonify({'error': '内容不存在。'}), 404
-    if post.is_hidden and user.role != 'admin':
+    if not can_view_forum_post(post, user):
         return jsonify({'error': '内容不存在。'}), 404
 
     data = request.get_json(silent=True) or {}
@@ -475,11 +468,9 @@ def list_comments(post_id):
     user = _current_user()
     viewer_id = user.id if user else None
     post = db.session.get(ForumPost, post_id)
-    if not post:
+    if not can_view_forum_post(post, user):
         return jsonify({'error': '内容不存在。'}), 404
     include_hidden = user and user.role == 'admin' and request.args.get('include_hidden') == '1'
-    if post.is_hidden and not (user and user.role == 'admin'):
-        return jsonify({'error': '内容不存在。'}), 404
     comment_query = ForumComment.query.filter(ForumComment.post_id == post_id)
     if not include_hidden:
         comment_query = comment_query.filter(ForumComment.is_hidden.is_(False))
@@ -498,5 +489,5 @@ def _serialize_comment(comment, viewer_id):
         'mine': bool(viewer_id and comment.author_id == viewer_id),
         'is_hidden': bool(comment.is_hidden),
         'hidden_reason': comment.hidden_reason or '',
-        'created_at': comment.created_at.isoformat() + 'Z' if comment.created_at else None,
+        'created_at': iso(comment.created_at),
     }

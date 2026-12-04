@@ -7,9 +7,9 @@ from sqlalchemy import or_
 from app import db
 from app.models.hub import CommentAttachment, ContentComment, ContentItem
 from app.models.user import User
-from app.routes.hub import MODULES, _iso, _user_brief
-from app.services.attachment_storage import delete_stored_object
-from app.services.moderation import record_deletion
+from app.services import content_lifecycle
+from app.services.access import iso
+from app.services.content_query import MODULES, like_pattern, user_brief
 
 
 bp = Blueprint('admin', __name__, url_prefix='/api/admin')
@@ -39,10 +39,10 @@ def _serialize_comment(comment):
     return {
         'id': comment.id,
         'body': comment.body,
-        'created_at': _iso(comment.created_at),
+        'created_at': iso(comment.created_at),
         'is_hidden': bool(comment.is_hidden),
-        'hidden_at': _iso(comment.hidden_at),
-        'author': _user_brief(comment.author),
+        'hidden_at': iso(comment.hidden_at),
+        'author': user_brief(comment.author),
         'item': {
             'id': item.id,
             'title': item.title,
@@ -84,13 +84,13 @@ def list_comments():
         query = query.filter(ContentComment.is_hidden.is_(False))
 
     if keyword:
-        like = f'%{keyword}%'
+        like = like_pattern(keyword)
         query = query.filter(or_(
-            ContentComment.body.ilike(like),
-            ContentItem.title.ilike(like),
-            User.username.ilike(like),
-            User.nickname.ilike(like),
-            User.real_name.ilike(like),
+            ContentComment.body.ilike(like, escape='\\'),
+            ContentItem.title.ilike(like, escape='\\'),
+            User.username.ilike(like, escape='\\'),
+            User.nickname.ilike(like, escape='\\'),
+            User.real_name.ilike(like, escape='\\'),
         ))
 
     pagination = query.order_by(
@@ -146,17 +146,11 @@ def delete_comment(comment_id):
     if not comment or comment.content.module not in MODULES:
         return jsonify({'msg': '评论不存在'}), 404
 
-    # 旧版评论管理页没有理由输入框，这里保留记录并使用说明性理由；
-    # 需要填写具体理由时使用 /api/admin/hub-comments/<id>。
+    # 旧版评论管理页没有理由输入框。
     reason = str((request.get_json(silent=True) or {}).get('reason') or '').strip()
-    title = f'页面评论（{comment.content.title}）：{(comment.body or "")[:40]}'
-    record_deletion(
-        admin, 'hub_comment', title,
-        reason or '管理员从评论管理删除（未填写理由）',
-    )
-    stored_names = [attachment.stored_name for attachment in comment.attachments.all()]
-    db.session.delete(comment)
-    db.session.commit()
-    for stored_name in stored_names:
-        delete_stored_object(stored_name)
+    reason = reason or '管理员从评论管理删除（未填写理由）'
+    try:
+        content_lifecycle.delete_hub_comment(comment, admin, reason, as_moderator=True)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
     return jsonify({'msg': '评论已删除'}), 200

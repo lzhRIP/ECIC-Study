@@ -17,36 +17,35 @@ from app.models.hub import (
     ContentReaction,
 )
 from app.models.user import User
-from app.services.access import write_guard
+from app.services import content_lifecycle
+from app.services.access import iso, write_guard
+from app.services.attachment_storage import (
+    DEFAULT_MIME_TYPE,
+    is_inline_safe,
+    mime_type_for,
+    signed_download_url,
+)
+from app.services.content_query import (
+    MODULES,
+    can_download_comment_attachment,
+    can_download_page_attachment,
+    like_pattern,
+    published_page_filter,
+    user_brief,
+)
 from app.services.moderation import (
     active_grant,
     check_high,
     flag_low,
     page_locked_today,
-    record_deletion,
     record_edit,
     submit_page,
-)
-from app.services.attachment_storage import (
-    AttachmentStorageError,
-    DEFAULT_MIME_TYPE,
-    delete_stored_object,
-    is_inline_safe,
-    mime_type_for,
-    signed_download_url,
-    store_upload,
 )
 
 
 bp = Blueprint('hub', __name__, url_prefix='/api/hub')
 
-MODULES = {'course', 'competition', 'club', 'legacy'}
 REACTIONS = {'like', 'favorite'}
-ALLOWED_EXTENSIONS = {
-    'pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'md',
-    'png', 'jpg', 'jpeg', 'gif', 'webp', 'zip',
-}
-MAX_FILE_BYTES = 20 * 1024 * 1024
 
 
 def _load_json(raw, fallback):
@@ -57,10 +56,6 @@ def _load_json(raw, fallback):
         return value if isinstance(value, type(fallback)) else fallback
     except (TypeError, ValueError, json.JSONDecodeError):
         return fallback
-
-
-def _iso(value):
-    return value.isoformat() + 'Z' if value else None
 
 
 def _user_id():
@@ -76,20 +71,6 @@ def _user_id():
 def _current_user():
     user_id = _user_id()
     return db.session.get(User, user_id) if user_id else None
-
-
-def _user_brief(user):
-    if not user:
-        return None
-    return {
-        'id': user.id,
-        'username': user.username,
-        'name': user.real_name or user.nickname or user.username,
-        'nickname': user.nickname or '',
-        'role': user.role,
-        'class_name': user.class_name or '',
-        'avatar_url': user.avatar_url or '',
-    }
 
 
 def _clean_text(value, limit=2000):
@@ -188,12 +169,6 @@ def _user_reaction_map(ids, user_id):
     return result
 
 
-def _like_pattern(keyword):
-    """转义 LIKE 通配符，否则搜 % 或 _ 会命中整张表。"""
-    escaped = keyword.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-    return f'%{escaped}%'
-
-
 def _attachment_urls(path, attachment_id):
     url = f'{path}/{attachment_id}'
     return url, f'{url}?preview=1'
@@ -251,7 +226,19 @@ def _serialize_attachment(attachment):
         'size': attachment.size,
         'url': url,
         'preview_url': preview_url,
-        'created_at': _iso(attachment.created_at),
+        'created_at': iso(attachment.created_at),
+    }
+
+
+def _serialize_comment_attachment(attachment):
+    url, preview_url = _attachment_urls('/api/hub/comment-attachments', attachment.id)
+    return {
+        'id': attachment.id,
+        'original_name': attachment.original_name,
+        'mime_type': attachment.mime_type,
+        'size': attachment.size,
+        'url': url,
+        'preview_url': preview_url,
     }
 
 
@@ -264,18 +251,11 @@ def _serialize_comment(comment, current_user):
     return {
         'id': comment.id,
         'body': comment.body,
-        'author': _user_brief(comment.author),
-        'created_at': _iso(comment.created_at),
+        'author': user_brief(comment.author),
+        'created_at': iso(comment.created_at),
         'can_delete': can_delete,
         'attachments': [
-            {
-                'id': attachment.id,
-                'original_name': attachment.original_name,
-                'mime_type': attachment.mime_type,
-                'size': attachment.size,
-                'url': _attachment_urls('/api/hub/comment-attachments', attachment.id)[0],
-                'preview_url': _attachment_urls('/api/hub/comment-attachments', attachment.id)[1],
-            }
+            _serialize_comment_attachment(attachment)
             for attachment in comment.attachments.order_by(CommentAttachment.id.asc()).all()
         ],
     }
@@ -300,7 +280,7 @@ def _serialize_item(item, current_user=None, count_maps=None, reaction_map=None,
         'tags': _load_json(item.tags, []),
         'link_url': item.link_url or '',
         'metadata': _load_json(item.metadata_json, {}),
-        'author': _user_brief(item.author),
+        'author': user_brief(item.author),
         'views': item.views,
         'likes': likes.get(item.id, 0),
         'favorites': favorites.get(item.id, 0),
@@ -315,9 +295,9 @@ def _serialize_item(item, current_user=None, count_maps=None, reaction_map=None,
         'review_note': item.review_note or '',
         'reject_count': item.reject_count or 0,
         'last_reject_date': item.last_reject_date or '',
-        'submitted_at': _iso(item.submitted_at),
-        'created_at': _iso(item.created_at),
-        'updated_at': _iso(item.updated_at),
+        'submitted_at': iso(item.submitted_at),
+        'created_at': iso(item.created_at),
+        'updated_at': iso(item.updated_at),
     }
     if detail:
         payload['body'] = item.body
@@ -361,8 +341,6 @@ def list_items():
             query = query.filter(ContentItem.status == status_arg)
     elif mine and current_user:
         pass  # 作者可以在“我的发布”里看到自己各状态的页面
-    elif status_arg in {'pending', 'published', 'rejected', 'hidden'} and is_admin:
-        query = query.filter(ContentItem.status == status_arg)
     else:
         query = query.filter(ContentItem.status == 'published')
 
@@ -372,11 +350,12 @@ def list_items():
 
     tag = request.args.get('tag', '').strip()
     if tag:
-        query = query.filter(ContentItem.tags.ilike(f'%"{tag}"%'))
+        tag_pattern = like_pattern(json.dumps(tag, ensure_ascii=False))
+        query = query.filter(ContentItem.tags.ilike(tag_pattern, escape='\\'))
 
     keyword = request.args.get('q', '').strip()
     if keyword:
-        like = _like_pattern(keyword)
+        like = like_pattern(keyword)
         query = query.filter(or_(
             ContentItem.title.ilike(like, escape='\\'),
             ContentItem.summary.ilike(like, escape='\\'),
@@ -572,23 +551,12 @@ def delete_item(item_id):
     item = db.session.get(ContentItem, item_id)
     if not item:
         return jsonify({'msg': '内容不存在'}), 404
-    if current_user.id != item.author_id and current_user.role != 'admin':
-        return jsonify({'msg': '没有权限删除该内容'}), 403
-    if current_user.role == 'admin' and current_user.id != item.author_id:
-        reason = str((request.get_json(silent=True) or {}).get('reason') or '').strip()
-        if not reason:
-            return jsonify({'msg': '管理员删除必须给出理由，理由会公开发布到公示栏'}), 400
-        record_deletion(current_user, 'page', item.title, reason)
-
-    stored_names = [attachment.stored_name for attachment in item.attachments.all()]
-    for comment in item.comments.all():
-        stored_names.extend(
-            attachment.stored_name for attachment in comment.attachments.all()
-        )
-    db.session.delete(item)
-    db.session.commit()
-    for stored_name in stored_names:
-        delete_stored_object(stored_name)
+    data = request.get_json(silent=True)
+    reason = data.get('reason') if isinstance(data, dict) else None
+    try:
+        content_lifecycle.delete_page(item, current_user, reason)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
     return jsonify({'msg': '已删除'}), 200
 
 
@@ -610,44 +578,10 @@ def upload_attachments(item_id):
         return jsonify({'msg': '没有权限上传附件'}), 403
 
     files = request.files.getlist('files')
-    if not files:
-        return jsonify({'msg': '没有选择文件'}), 400
-
-    created = []
-    for file_storage in files:
-        original_name = os.path.basename(file_storage.filename or '').strip()[:255]
-        if not original_name or '.' not in original_name:
-            continue
-        extension = original_name.rsplit('.', 1)[1].lower()
-        if extension not in ALLOWED_EXTENSIONS:
-            continue
-        try:
-            stored_name, size = store_upload(
-                file_storage,
-                original_name,
-                max_bytes=MAX_FILE_BYTES,
-            )
-        except (ValueError, AttachmentStorageError) as error:
-            current_app.logger.info('Skipped attachment %s: %s', original_name, error)
-            continue
-        except Exception:
-            current_app.logger.exception('Failed to store attachment %s', original_name)
-            continue
-        attachment = ContentAttachment(
-            content_id=item.id,
-            original_name=original_name,
-            stored_name=stored_name,
-            mime_type=mime_type_for(original_name),
-            size=size,
-        )
-        db.session.add(attachment)
-        created.append(attachment)
-
-    if not created:
-        return jsonify({'msg': '文件类型不支持、文件为空或文件超过 20MB'}), 400
-    db.session.commit()
-    item.updated_at = datetime.utcnow()
-    db.session.commit()
+    try:
+        created = content_lifecycle.store_page_uploads(item, files)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
     return jsonify({
         'attachments': [_serialize_attachment(attachment) for attachment in created],
     }), 201
@@ -657,7 +591,7 @@ def upload_attachments(item_id):
 @jwt_required(optional=True)
 def download_attachment(attachment_id):
     attachment = db.session.get(ContentAttachment, attachment_id)
-    if not attachment:
+    if not attachment or not can_download_page_attachment(attachment.content, _current_user()):
         return jsonify({'msg': '附件不存在'}), 404
     return _serve_attachment(attachment)
 
@@ -680,10 +614,7 @@ def delete_attachment(attachment_id):
     ):
         return jsonify({'msg': '没有权限删除附件'}), 403
 
-    stored_name = attachment.stored_name
-    db.session.delete(attachment)
-    db.session.commit()
-    delete_stored_object(stored_name)
+    content_lifecycle.delete_attachment(attachment)
     return jsonify({'msg': '附件已删除'}), 200
 
 
@@ -735,13 +666,12 @@ def delete_comment(comment_id):
     comment = db.session.get(ContentComment, comment_id)
     if not comment:
         return jsonify({'msg': '评论不存在'}), 404
-    if not current_user or (current_user.id != comment.author_id and current_user.role != 'admin'):
-        return jsonify({'msg': '没有权限删除该评论'}), 403
-    stored_names = [attachment.stored_name for attachment in comment.attachments.all()]
-    db.session.delete(comment)
-    db.session.commit()
-    for stored_name in stored_names:
-        delete_stored_object(stored_name)
+    data = request.get_json(silent=True)
+    reason = data.get('reason') if isinstance(data, dict) else None
+    try:
+        content_lifecycle.delete_hub_comment(comment, current_user, reason)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
     return jsonify({'msg': '评论已删除'}), 200
 
 
@@ -761,66 +691,20 @@ def upload_comment_attachments(comment_id):
         return jsonify({'msg': '评论已隐藏，不能继续上传附件'}), 403
 
     files = request.files.getlist('files')
-    if not files:
-        return jsonify({'msg': '没有选择文件'}), 400
-    remaining = max(0, 5 - comment.attachments.count())
-    if not remaining:
-        return jsonify({'msg': '每条评论最多 5 个附件'}), 400
-    files = files[:remaining]
-
-    created = []
-    for file_storage in files:
-        original_name = os.path.basename(file_storage.filename or '').strip()[:255]
-        if not original_name or '.' not in original_name:
-            continue
-        extension = original_name.rsplit('.', 1)[1].lower()
-        if extension not in ALLOWED_EXTENSIONS:
-            continue
-        try:
-            stored_name, size = store_upload(
-                file_storage,
-                original_name,
-                max_bytes=MAX_FILE_BYTES,
-            )
-        except (ValueError, AttachmentStorageError):
-            continue
-        except Exception:
-            current_app.logger.exception('Failed to store comment attachment')
-            continue
-
-        record = CommentAttachment(
-            comment_id=comment.id,
-            original_name=original_name,
-            stored_name=stored_name,
-            mime_type=mime_type_for(original_name),
-            size=size,
-        )
-        db.session.add(record)
-        db.session.flush()
-        url, preview_url = _attachment_urls('/api/hub/comment-attachments', record.id)
-        created.append({
-            'id': record.id,
-            'original_name': record.original_name,
-            'mime_type': record.mime_type,
-            'size': record.size,
-            'url': url,
-            'preview_url': preview_url,
-        })
-
-    db.session.commit()
-    if not created:
-        return jsonify({'msg': '没有可上传的文件（检查扩展名与大小）'}), 400
-    return jsonify({'attachments': created}), 201
+    try:
+        created = content_lifecycle.store_comment_uploads(comment, files)
+    except content_lifecycle.LifecycleError as error:
+        return jsonify({'msg': error.message}), error.status_code
+    return jsonify({
+        'attachments': [_serialize_comment_attachment(attachment) for attachment in created],
+    }), 201
 
 
 @bp.route('/comment-attachments/<int:attachment_id>', methods=['GET'])
 @jwt_required(optional=True)
 def download_comment_attachment(attachment_id):
     attachment = db.session.get(CommentAttachment, attachment_id)
-    if not attachment:
-        return jsonify({'msg': '附件不存在'}), 404
-    current_user = _current_user()
-    if attachment.comment.is_hidden and (not current_user or current_user.role != 'admin'):
+    if not attachment or not can_download_comment_attachment(attachment.comment, _current_user()):
         return jsonify({'msg': '附件不存在'}), 404
     return _serve_attachment(attachment)
 
@@ -838,10 +722,7 @@ def delete_comment_attachment(attachment_id):
     comment = attachment.comment
     if not current_user or (current_user.id != comment.author_id and current_user.role != 'admin'):
         return jsonify({'msg': '没有权限删除附件'}), 403
-    stored_name = attachment.stored_name
-    db.session.delete(attachment)
-    db.session.commit()
-    delete_stored_object(stored_name)
+    content_lifecycle.delete_attachment(attachment)
     return jsonify({'msg': '附件已删除'}), 200
 
 
@@ -854,7 +735,7 @@ def toggle_reaction(item_id):
         guard = write_guard(current_user)
         if guard:
             return guard
-    item = db.session.get(ContentItem, item_id)
+    item = ContentItem.query.filter(ContentItem.id == item_id, published_page_filter()).first()
     if not item:
         return jsonify({'msg': '内容不存在'}), 404
     if not current_user:
@@ -896,16 +777,14 @@ def stats():
     for module, count in db.session.query(
         ContentItem.module, func.count(ContentItem.id),
     ).filter(
-        ContentItem.module.in_(MODULES),
-        ContentItem.status == 'published',
+        published_page_filter(),
     ).group_by(ContentItem.module).all():
         module_counts[module] = count
 
     category_rows = db.session.query(
         ContentItem.module, ContentItem.category,
     ).filter(
-        ContentItem.module.in_(MODULES),
-        ContentItem.status == 'published',
+        published_page_filter(),
         ContentItem.category != '',
     ).distinct().all()
     categories = {}
@@ -913,12 +792,10 @@ def stats():
         categories.setdefault(module, []).append(category)
 
     recent_items = ContentItem.query.filter(
-        ContentItem.module.in_(MODULES),
-        ContentItem.status == 'published',
+        published_page_filter(),
     ).order_by(ContentItem.updated_at.desc()).limit(6).all()
     popular_items = ContentItem.query.filter(
-        ContentItem.module.in_(MODULES),
-        ContentItem.status == 'published',
+        published_page_filter(),
     ).order_by(
         ContentItem.views.desc(), ContentItem.updated_at.desc(),
     ).limit(4).all()

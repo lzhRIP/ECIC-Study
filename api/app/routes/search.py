@@ -2,22 +2,17 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
 from sqlalchemy import or_
 
-from app import db
 from app.models.forum import ForumPost
 from app.models.hub import ContentItem
+from app.services.access import iso
+from app.services.content_query import like_pattern, published_page_filter
 
 
 bp = Blueprint('search', __name__, url_prefix='/api')
 
-MODULES = {'course', 'competition', 'club', 'legacy'}
 HUB_LIMIT = 8
 POST_LIMIT = 6
 MAX_KEYWORD = 80
-
-
-def _like_pattern(keyword):
-    escaped = keyword.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-    return f'%{escaped}%'
 
 
 def _snippet(text, keyword, limit=90):
@@ -43,7 +38,7 @@ def _hub_row(item, keyword):
         'summary': item.summary or '',
         'category': item.category or '',
         'snippet': _snippet(item.summary or item.body, keyword),
-        'updated_at': item.updated_at.isoformat() + 'Z' if item.updated_at else None,
+        'updated_at': iso(item.updated_at),
     }
 
 
@@ -55,7 +50,7 @@ def _post_row(post, keyword):
         'body': _snippet(post.body, keyword),
         'category': post.category or '',
         'target_name': post.target_name or '',
-        'created_at': post.created_at.isoformat() + 'Z' if post.created_at else None,
+        'created_at': iso(post.created_at),
     }
 
 
@@ -67,11 +62,10 @@ def search():
     if not keyword:
         return jsonify({'q': '', 'items': [], 'posts': [], 'total': 0}), 200
 
-    like = _like_pattern(keyword)
+    like = like_pattern(keyword)
 
     items = ContentItem.query.filter(
-        ContentItem.module.in_(MODULES),
-        ContentItem.status == 'published',
+        published_page_filter(),
         or_(
             ContentItem.title.ilike(like, escape='\\'),
             ContentItem.summary.ilike(like, escape='\\'),
