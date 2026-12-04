@@ -52,9 +52,52 @@ export interface EmailCodeResponse {
   dev_code?: string;
 }
 
-export const login = async (username: string, password: string) => {
+// 「保留密码」在本机浏览器里保存的登录信息（仅当前设备，不上传）。
+const SAVED_LOGIN_KEY = 'ecic.saved-login';
+
+export interface SavedLogin {
+  username: string;
+  password: string;
+  remember: boolean;
+}
+
+export const readSavedLogin = (): SavedLogin | null => {
   try {
-    const response = await api.post('/auth/login', { username, password }, { withCredentials: true });
+    const raw = localStorage.getItem(SAVED_LOGIN_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as SavedLogin;
+    if (saved && typeof saved.username === 'string' && typeof saved.password === 'string') {
+      return { username: saved.username, password: saved.password, remember: Boolean(saved.remember) };
+    }
+  } catch {
+    // localStorage 不可用（如隐私模式）时忽略，退回手动输入。
+  }
+  return null;
+};
+
+export const saveLogin = (saved: SavedLogin) => {
+  try {
+    localStorage.setItem(SAVED_LOGIN_KEY, JSON.stringify(saved));
+  } catch {
+    // 存不上就不保留，登录本身不受影响。
+  }
+};
+
+export const clearSavedLogin = () => {
+  try {
+    localStorage.removeItem(SAVED_LOGIN_KEY);
+  } catch {
+    // 忽略。
+  }
+};
+
+export const login = async (username: string, password: string, options?: { remember?: boolean }) => {
+  try {
+    const response = await api.post(
+      '/auth/login',
+      { username, password, remember: Boolean(options?.remember) },
+      { withCredentials: true },
+    );
     if (response.data.login) {
       return { success: true };
     } else {

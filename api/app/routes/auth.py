@@ -82,8 +82,11 @@ def _create_guest_user():
     return None
 
 
-def _user_token(user):
+def _user_token(user, remember=False):
     # identity 统一用字符串：新版 PyJWT 要求 sub 必须是字符串
+    if remember:
+        days = max(1, int(current_app.config.get('REMEMBER_LOGIN_DAYS', 30)))
+        return create_access_token(identity=str(user.id), expires_delta=timedelta(days=days))
     if user.role == 'admin':
         return create_access_token(identity=str(user.id))
     days = max(1, int(current_app.config.get('GUEST_SESSION_DAYS', 30)))
@@ -136,13 +139,20 @@ def login():
     if '@' in username:
         username = username.lower()
     password = str(data.get('password') or '')
+    remember = bool(data.get('remember'))
 
     user = AuthService.authenticate_user(username, password)
     if not user or user.role == 'guest':
         return jsonify({'msg': '账号或密码错误'}), 401
 
     resp = make_response(jsonify({'login': True, 'user': _user_payload(user)}))
-    set_access_cookies(resp, _user_token(user))
+    if remember:
+        # 勾选「自动登录」：持久化 Cookie + 长有效期令牌，关掉浏览器也保持登录。
+        days = max(1, int(current_app.config.get('REMEMBER_LOGIN_DAYS', 30)))
+        set_access_cookies(resp, _user_token(user, remember=True), max_age=days * 86400)
+    else:
+        # 未勾选：维持原行为（会话 Cookie，关闭浏览器后需重新登录）。
+        set_access_cookies(resp, _user_token(user))
     return resp, 200
 
 
