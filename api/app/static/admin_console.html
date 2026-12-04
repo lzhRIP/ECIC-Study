@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ECIC 管理员后台</title>
+<style>
+:root{--bg:#FCFAF5;--card:#fff;--ink:#1C1B18;--muted:#6f6657;--line:#E7E3DB;--accent:#B4552D;--danger:#a33322;--warn:#8a6410;--name-user:#6E675B;--name-admin:#2F6B45}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--ink)}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 14px}
+button:hover{border-color:#c9c2b4}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+button.small{padding:3px 10px;font-size:13px;border-radius:6px}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select,textarea{font:inherit;border:1px solid var(--line);border-radius:8px;padding:7px 12px;background:#fff;color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:2px solid #B4552D33;border-color:var(--accent)}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px}
+.gate{max-width:380px;margin:12vh auto}
+.gate input{width:100%}
+header{position:sticky;top:0;z-index:10;background:#FCFAF5ee;backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 22px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header .brand{font-weight:700;letter-spacing:.5px}
+.todobar{flex:1;font-size:13px;color:var(--warn);min-width:200px}
+.todobar.zero{color:var(--muted)}
+nav{display:flex;gap:6px;flex-wrap:wrap;padding:12px 22px 0}
+nav button{border-radius:999px}
+nav button.active{background:var(--ink);border-color:var(--ink);color:#fff}
+main{padding:16px 22px 60px;max-width:1200px}
+h2{margin:4px 0 14px;font-size:19px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--line);font-size:14px;vertical-align:top}
+th{background:#F6F2EA;font-weight:700;font-size:13px;color:#5A5347}
+tr:last-child td{border-bottom:none}
+.tag{display:inline-block;border-radius:999px;padding:1px 10px;font-size:12px}
+.tag.ok{background:#e2efe9;color:#1e5c4c}
+.tag.warn{background:#f6ecda;color:#8a6410}
+.tag.bad{background:#f7e2dd;color:#a33322}
+.tag.info{background:#e3e8f2;color:#3a4f85}
+.uname{color:var(--name-user);font-weight:600}
+.uname.is-admin{color:var(--name-admin)}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.stat b{display:block;font-size:24px}
+.stat span{font-size:12px;color:var(--muted)}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
+.filters input{width:200px}
+.empty{color:var(--muted);text-align:center;padding:30px}
+.bodytext{white-space:pre-wrap;background:#fbfaf6;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:340px;overflow:auto;margin:8px 0}
+.pager{display:flex;gap:10px;align-items:center;margin:12px 0;font-size:13px;color:var(--muted)}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--muted);font-size:13px}
+pre.log{background:#fbfaf6;border:1px solid var(--line);border-radius:10px;padding:12px;max-height:420px;overflow:auto;white-space:pre-wrap;font-size:13px}
+#modal-root{position:fixed;inset:0;background:#00000055;display:none;align-items:center;justify-content:center;z-index:100}
+#modal-root .box{background:#fff;border-radius:16px;padding:22px 24px;width:min(480px,92vw);max-height:86vh;overflow:auto}
+#modal-root textarea{width:100%;min-height:110px}
+#modal-root input{width:100%}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:10px;padding:9px 20px;font-size:14px;opacity:0;transition:.25s;z-index:200;pointer-events:none;max-width:80vw}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.detail{display:none;background:#fbfaf6;border:1px solid var(--line);border-radius:10px;padding:12px;margin-top:8px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:800px){.grid2{grid-template-columns:1fr}}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+
+<div id="login" class="gate card" hidden>
+  <h2 style="text-align:center">ECIC 管理员后台</h2>
+  <p class="muted" style="text-align:center">仅权限代码 0（管理员）可访问</p>
+  <label>ID</label><input id="login-id" autocomplete="username" />
+  <label>密码</label><input id="login-pw" type="password" autocomplete="current-password" />
+  <div style="margin-top:16px"><button class="primary" id="btn-login" style="width:100%">登录</button></div>
+  <p id="login-err" style="color:var(--danger);font-size:13px;min-height:20px"></p>
+</div>
+
+<div id="console" hidden>
+  <header>
+    <div class="brand">ECIC 管理员后台</div>
+    <div id="todo-bar" class="todobar"></div>
+    <div class="muted">当前在线 <b id="online-count">-</b> 人</div>
+    <div class="muted" id="me-name"></div>
+    <button class="small" id="btn-home">返回主页</button>
+    <button class="small" id="btn-logout">退出登录</button>
+  </header>
+  <nav id="tabs"></nav>
+  <main id="main"></main>
+</div>
+
+<div id="modal-root"><div class="box" id="modal-box"></div></div>
+<div id="toast"></div>
+
+<script src="/admin-console.js?v=1.7.3" defer></script>
+</body>
+</html>

@@ -1,0 +1,93 @@
+# ECIC 学习库 · 源码
+
+版本 1.7.3。前端 React + TypeScript + Vite，后端 Flask + SQLAlchemy。
+
+## 目录
+
+```
+ui/                 前端
+  src/              页面、组件、数据请求
+  public/           图标、manifest、service worker、后台脚本
+  index.html        入口
+api/                后端
+  app/models/       数据表
+  app/routes/       接口
+  app/services/     业务逻辑（权限、附件、邮件、审核等）
+  app/static/       管理后台页面
+  config.py         配置读取
+  wsgi.py           生产入口（gunicorn 用）
+nginx/              nginx 配置样例（http / https 各一份）
+docs/               更新日志、管理员指南
+serve_local.py      本地一起跑前后端（前端读 ui/dist）
+```
+
+## 本地跑
+
+需要 Python 3.11+、Node 18+。
+
+后端依赖：
+
+```bash
+pip install -r requirements.txt
+```
+
+前端依赖与构建：
+
+```bash
+cd ui
+npm install
+npm run build
+```
+
+然后回项目根目录：
+
+```bash
+python serve_local.py
+```
+
+打开 http://127.0.0.1:5180 。没有数据库也能跑，默认用 SQLite，首次启动自动建表，文件在 `data/dev.db`。
+
+只调前端的话，用 `cd ui && npm run dev` 起 Vite，改后端时再跑一次 `npm run build`。
+
+Linux / macOS 用 `./run-local.sh`，Windows 双击 `run-local.cmd`，作用等同上面两条命令。
+
+## 配置
+
+全部通过环境变量，见 `api/config.py`。常用几个：
+
+| 变量 | 说明 |
+| --- | --- |
+| `DATABASE_URL` | 数据库地址。不填则用 SQLite；生产填 `postgresql+psycopg2://用户:密码@主机:5432/库名` |
+| `SECRET_KEY` / `JWT_SECRET_KEY` | 会话与令牌密钥，生产必填 |
+| `ECIC_PRODUCTION` | 设为 `1` 时强制要求上面几项，缺了直接启动失败 |
+| `HUB_UPLOAD_FOLDER` | 附件存放目录 |
+| `MAX_CONTENT_LENGTH_MB` | 单次上传上限，默认 50 |
+| `SMTP_*` | 邮件发送；本地可用 `EMAIL_DELIVERY_MODE=console` 把验证码打到终端 |
+| `USE_X_ACCEL_REDIRECT` | 设为 `1` 时由 nginx 直接发附件，Flask 只给内部跳转 |
+
+`SECRET_KEY`、`JWT_SECRET_KEY`、数据库密码、`AI_API_KEY`、OSS 密钥这些不要写进代码，也不要提交。
+
+## 生产部署
+
+`nginx/` 里是两份配置样例，注意路径要按服务器实际情况改：
+
+- `root` 指向前端构建产物
+- `location /api/` 反代到 gunicorn
+- `location /__ecic_uploads/` 指向附件目录（内部跳转用）
+
+后端启动：
+
+```bash
+gunicorn -w 4 -b 127.0.0.1:8000 wsgi:app
+```
+
+工作目录是 `api/`，`wsgi.py` 里已经处理好应用创建与建表。数据库表结构用 `db.create_all()` 加 `app/schema.py` 里的补列逻辑维护，没有迁移版本库。
+
+## 约定
+
+`AGENTS.md` 里写了界面、文案、安全方面的约定，改代码前先看一眼。
+
+## 说明
+
+- 这个包里不含数据库、不含用户上传的文件、不含 `node_modules` 和构建产物，也不含服务器上的密钥。
+- 安卓壳工程不在这个包里，它带签名文件，单独保存。

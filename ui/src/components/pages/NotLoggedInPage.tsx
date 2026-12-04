@@ -1,0 +1,192 @@
+import { FormEvent, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { motion } from 'motion/react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react';
+
+import { BrandMark } from '@/components/layout/BrandMark';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useAuth } from '@/contexts/AuthContext';
+import { login } from '@/services/api';
+
+type LoginState = {
+  from?: { pathname?: string; search?: string };
+  adminRequired?: boolean;
+};
+
+function readDestination(state: LoginState | null) {
+  const from = state?.from;
+  return from?.pathname ? `${from.pathname}${from.search || ''}` : '/';
+}
+
+export function NotLoggedInPage() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user, refresh } = useAuth();
+  const state = (location.state || null) as LoginState | null;
+  const destination = readDestination(state);
+  const adminRequired = Boolean(state?.adminRequired);
+  const isAdmin = user?.role === 'admin';
+
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
+    const result = await login(username.trim(), password);
+    if (!result.success) {
+      setError(result.error || '账号或密码错误。');
+      setSubmitting(false);
+      return;
+    }
+    const nextUser = await refresh(true);
+    if (!nextUser || nextUser.role === 'guest') {
+      setError('登录未成功，请重试。');
+      setSubmitting(false);
+      return;
+    }
+    if (adminRequired && nextUser.role !== 'admin') {
+      setError('该页面仅限管理员访问。');
+      setSubmitting(false);
+      return;
+    }
+    const fallback = nextUser.role === 'admin' ? '/admin' : '/';
+    navigate(destination === '/login' ? fallback : destination, { replace: true });
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FCFAF5] text-[#1a1814] dark:bg-[#14120f] dark:text-[#eeeae4]">
+      <div className="mx-auto grid min-h-screen w-full max-w-[1100px] md:grid-cols-[1.08fr_0.92fr]">
+        <section className="flex flex-col justify-center px-6 py-10 sm:px-10 md:py-14 xl:px-14">
+          <div className="max-w-lg">
+            <Link
+              to="/"
+              className="inline-flex items-center gap-2 text-[11.5px] text-[#8e836f] transition-colors hover:text-[#3b362e] dark:hover:text-[#dfdad0]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              返回学习库
+            </Link>
+            <div className="mt-10 flex items-center gap-2.5">
+              <BrandMark className="h-9 w-9" />
+              <span className="text-[14px] font-medium tracking-tight">ECIC 学习库</span>
+            </div>
+            <h1 className="display-serif mt-10 text-[34px] leading-[1.18] sm:text-[42px]">
+              登录
+            </h1>
+            <p className="mt-5 max-w-md text-[13.5px] leading-8 text-[#6f6657] dark:text-[#aea391]">
+              访客可以直接浏览全部内容。设置过 ID 的用户在这里登录，换手机或电脑都能接着用同一个身份。
+            </p>
+            <div className="mt-8 border-l-2 border-[#d1cbc0] pl-4 text-[12px] leading-6 text-[#8e836f] dark:border-[#39352d] dark:text-[#988e7c]">
+              还没有 ID？打开「个人资料」填一个就行，立刻生效，不需要审核。ID 一个人一个，不能重复。
+            </div>
+          </div>
+        </section>
+
+        <section className="flex items-center justify-center px-6 pb-12 pt-2 sm:px-10 md:py-14">
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className="w-full max-w-[380px] rounded-xl border border-[#e7e3db] bg-white/75 p-6 shadow-[0_24px_70px_-52px_rgba(44,35,22,0.55)] sm:p-7 dark:border-[#2d2a24] dark:bg-[#1b1915]/80"
+          >
+            <div className="flex items-center gap-2 text-[10.5px] font-medium tracking-[0.08em] text-[#918673]">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              账号登录
+            </div>
+
+            {isAdmin ? (
+              <div className="mt-6">
+                <h2 className="display-serif text-[28px] leading-tight">已登录</h2>
+                <p className="mt-3 text-[12.5px] leading-6 text-[#7f7564] dark:text-[#a99e8b]">
+                  当前账号具备评论管理权限。
+                </p>
+                <Link
+                  to="/admin"
+                  className="mt-6 inline-flex h-10 w-full items-center justify-center rounded-md bg-[#1d1b17] text-[12.5px] font-medium text-white transition-colors hover:bg-[#35312a] dark:bg-[#f0ece6] dark:text-[#1d1b17]"
+                >
+                  打开管理后台
+                </Link>
+                <Link
+                  to="/"
+                  className="mt-3 inline-flex h-10 w-full items-center justify-center rounded-md border border-[#dfd9ce] text-[12.5px] text-[#5d5649] transition-colors hover:bg-[#f2f0ec] dark:border-[#39352d] dark:text-[#d6cfc2] dark:hover:bg-[#221f1b]"
+                >
+                  返回学习库
+                </Link>
+              </div>
+            ) : (
+              <>
+                <h2 className="display-serif mt-5 text-[29px] leading-tight">登录账号</h2>
+                <p className="mt-2.5 text-[12.5px] leading-6 text-[#8e836f] dark:text-[#928775]">
+                  {adminRequired ? '该页面仅限管理员访问。' : '管理员账号与已设置账号的用户可在此登录。'}
+                </p>
+
+                <form onSubmit={handleSubmit} className="mt-7 space-y-5">
+                  <label className="block">
+                    <span className="text-[10px] tracking-[0.08em] text-[#918673]">ID</span>
+                    <Input
+                      value={username}
+                      onChange={(event) => setUsername(event.target.value)}
+                      autoComplete="username"
+                      className="mt-1 h-11 rounded-none border-x-0 border-t-0 border-b border-[#e7e3db] bg-transparent px-0 text-[13px] focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-[#39352d]"
+                      placeholder="请输入 ID"
+                      required
+                      autoFocus
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] tracking-[0.08em] text-[#918673]">密码</span>
+                    <div className="relative">
+                      <Input
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(event) => setPassword(event.target.value)}
+                        autoComplete="current-password"
+                        className="mt-1 h-11 rounded-none border-x-0 border-t-0 border-b border-[#e7e3db] bg-transparent px-0 pr-10 text-[13px] focus-visible:ring-0 focus-visible:ring-offset-0 dark:border-[#39352d]"
+                        placeholder="请输入密码"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((visible) => !visible)}
+                        className="absolute right-0 top-1/2 -translate-y-1/2 p-1 text-[#918673] transition-colors hover:text-[#4a453b] dark:hover:text-[#dfdad0]"
+                        aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </label>
+
+                  {error && (
+                    <div className="border-l-2 border-[#98402F] pl-3 text-[11px] leading-5 text-[#8B3A2B] dark:text-[#D99A87]">
+                      {error}
+                    </div>
+                  )}
+
+                  <Button type="submit" disabled={submitting} className="group h-11 w-full rounded-md">
+                    {submitting ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        正在登录
+                      </>
+                    ) : (
+                      <>
+                        登录
+                        <ArrowRight className="ml-2 h-4 w-4 transition-transform duration-300 ease-silk group-hover:translate-x-1" />
+                      </>
+                    )}
+                  </Button>
+                </form>
+              </>
+            )}
+          </motion.div>
+        </section>
+      </div>
+    </div>
+  );
+}
