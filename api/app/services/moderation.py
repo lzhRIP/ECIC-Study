@@ -287,39 +287,47 @@ def record_deletion(admin, target_type, title, reason):
 
 
 def hide_report_target(report, admin, reason):
-    """举报处置时隐藏被举报内容（等价于删除展示），并写入删除公示。返回标题。"""
+    """举报处置时隐藏被举报内容（等价于删除展示），并写入删除公示。返回实际隐藏的标题。"""
+    if not report.target_id:
+        return ''
     title = report.target_title or ''
+    hidden = False
     if report.target_type == 'page':
         item = db.session.get(ContentItem, report.target_id)
-        if item:
+        if item and item.status != 'hidden':
             title = item.title or title
             item.status = 'hidden'
-            if item.review_note is not None:
-                item.review_note = reason[:500]
+            item.review_note = (reason or '')[:500]
+            hidden = True
     elif report.target_type == 'forum_post':
         post = db.session.get(ForumPost, report.target_id)
-        if post:
+        if post and not post.is_hidden:
             title = post.title or title
             post.is_hidden = True
             post.hidden_at = datetime.utcnow()
             post.hidden_by_id = admin.id if admin else None
             post.hidden_reason = (reason or '')[:255]
+            hidden = True
     elif report.target_type == 'forum_comment':
         comment = db.session.get(ForumComment, report.target_id)
-        if comment:
+        if comment and not comment.is_hidden:
+            title = title or (comment.body or '')[:80]
             comment.is_hidden = True
             comment.hidden_at = datetime.utcnow()
             comment.hidden_by_id = admin.id if admin else None
             comment.hidden_reason = (reason or '')[:255]
+            hidden = True
     elif report.target_type == 'hub_comment':
         comment = db.session.get(ContentComment, report.target_id)
-        if comment:
+        if comment and not comment.is_hidden:
+            title = title or (comment.body or '')[:80]
             comment.is_hidden = True
             comment.hidden_at = datetime.utcnow()
             comment.hidden_by_id = admin.id if admin else None
-    if title:
+            hidden = True
+    if hidden and title:
         record_deletion(admin, report.target_type, title, reason)
-    return title
+    return title if hidden else ''
 
 
 def warning_count(user_id):

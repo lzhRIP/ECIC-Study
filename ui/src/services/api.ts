@@ -54,12 +54,11 @@ export interface EmailCodeResponse {
   dev_code?: string;
 }
 
-// 「保留密码」在本机浏览器里保存的登录信息（仅当前设备，不上传）。
+// 「记住账号」在本机浏览器里保存的登录偏好（不保存密码，仅当前设备）。
 const SAVED_LOGIN_KEY = 'ecic.saved-login';
 
 export interface SavedLogin {
   username: string;
-  password: string;
   remember: boolean;
 }
 
@@ -67,9 +66,17 @@ export const readSavedLogin = (): SavedLogin | null => {
   try {
     const raw = localStorage.getItem(SAVED_LOGIN_KEY);
     if (!raw) return null;
-    const saved = JSON.parse(raw) as SavedLogin;
-    if (saved && typeof saved.username === 'string' && typeof saved.password === 'string') {
-      return { username: saved.username, password: saved.password, remember: Boolean(saved.remember) };
+    const saved = JSON.parse(raw) as Partial<SavedLogin> & { password?: unknown };
+    if (saved && typeof saved.username === 'string') {
+      const cleaned: SavedLogin = {
+        username: saved.username,
+        remember: Boolean(saved.remember),
+      };
+      // 清理旧版本遗留在 localStorage 中的明文密码。
+      if ('password' in saved) {
+        localStorage.setItem(SAVED_LOGIN_KEY, JSON.stringify(cleaned));
+      }
+      return cleaned;
     }
   } catch {
     // localStorage 不可用（如隐私模式）时忽略，退回手动输入。
@@ -79,7 +86,10 @@ export const readSavedLogin = (): SavedLogin | null => {
 
 export const saveLogin = (saved: SavedLogin) => {
   try {
-    localStorage.setItem(SAVED_LOGIN_KEY, JSON.stringify(saved));
+    localStorage.setItem(
+      SAVED_LOGIN_KEY,
+      JSON.stringify({ username: saved.username, remember: Boolean(saved.remember) }),
+    );
   } catch {
     // 存不上就不保留，登录本身不受影响。
   }

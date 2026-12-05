@@ -29,8 +29,8 @@ export function NotLoggedInPage() {
   const isAdmin = user?.role === 'admin';
 
   const [username, setUsername] = useState(() => readSavedLogin()?.username ?? '');
-  const [password, setPassword] = useState(() => readSavedLogin()?.password ?? '');
-  const [keepPassword, setKeepPassword] = useState(() => Boolean(readSavedLogin()));
+  const [password, setPassword] = useState('');
+  const [keepUsername, setKeepUsername] = useState(() => Boolean(readSavedLogin()));
   const [remember, setRemember] = useState(() => readSavedLogin()?.remember ?? false);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -47,8 +47,8 @@ export function NotLoggedInPage() {
       setSubmitting(false);
       return;
     }
-    if (keepPassword) {
-      saveLogin({ username: username.trim(), password, remember });
+    if (keepUsername) {
+      saveLogin({ username: username.trim(), remember });
     } else {
       clearSavedLogin();
     }
@@ -173,11 +173,11 @@ export function NotLoggedInPage() {
                     <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#6f6657] transition-colors hover:text-[#3b362e] dark:text-[#aea391] dark:hover:text-[#dfdad0]">
                       <input
                         type="checkbox"
-                        checked={keepPassword}
-                        onChange={(event) => setKeepPassword(event.target.checked)}
+                        checked={keepUsername}
+                        onChange={(event) => setKeepUsername(event.target.checked)}
                         className="h-3.5 w-3.5 accent-[#1d1b17] dark:accent-[#f0ece6]"
                       />
-                      保留密码
+                      记住账号
                     </label>
                     <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#6f6657] transition-colors hover:text-[#3b362e] dark:text-[#aea391] dark:hover:text-[#dfdad0]">
                       <input
@@ -189,13 +189,13 @@ export function NotLoggedInPage() {
                       30 天内自动登录
                     </label>
                   </div>
-                  {(keepPassword || remember) && (
+                  {(keepUsername || remember) && (
                     <p className="text-[11px] leading-5 text-[#918673] dark:text-[#988e7c]">
-                      {keepPassword && remember
-                        ? '密码保存在这台设备的浏览器里，30 天内打开网站不再需要登录。'
-                        : keepPassword
-                          ? '密码只保存在这台设备的浏览器里，下次打开自动填好。'
-                          : '30 天内打开网站不再需要登录，本机不保存密码。'}
+                      {keepUsername && remember
+                        ? '本机仅记住账号，不保存明文密码；30 天内打开网站保持登录。'
+                        : keepUsername
+                          ? '本机仅记住账号，不保存明文密码；如需保存密码请使用浏览器自带密码管理。'
+                          : '30 天内打开网站保持登录，本机不保存密码。'}
                     </p>
                   )}
 

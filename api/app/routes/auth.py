@@ -91,13 +91,13 @@ def _user_token(user, remember=False):
     if remember:
         days = max(1, int(current_app.config.get('REMEMBER_LOGIN_DAYS', 30)))
         return create_access_token(identity=str(user.id), expires_delta=timedelta(days=days))
-    if user.role == 'admin':
-        return create_access_token(identity=str(user.id))
-    days = max(1, int(current_app.config.get('GUEST_SESSION_DAYS', 30)))
-    return create_access_token(
-        identity=str(user.id),
-        expires_delta=timedelta(days=days),
-    )
+    if user.role == 'guest':
+        days = max(1, int(current_app.config.get('GUEST_SESSION_DAYS', 30)))
+        return create_access_token(
+            identity=str(user.id),
+            expires_delta=timedelta(days=days),
+        )
+    return create_access_token(identity=str(user.id))
 
 
 def _session_response(user, created=False, status=200):

@@ -11,7 +11,15 @@ from app import db
 from app.models.ai_usage import AIUsageDaily
 from app.models.forum import ForumComment, ForumPost, ForumRating, ForumVote
 from app.models.hub import CommentAttachment, ContentAttachment, ContentComment, ContentItem, ContentReaction
-from app.models.moderation import Appeal, Ban, DeletionRecord, EditRecord, EditRequest, Report
+from app.models.moderation import (
+    Appeal,
+    Ban,
+    DeletionRecord,
+    EditRecord,
+    EditRequest,
+    Report,
+    UserWarning,
+)
 from app.models.schedule_event import ScheduleEvent
 from app.services.attachment_storage import (
     AttachmentStorageError,
@@ -257,6 +265,7 @@ def _stage_user_purge(target):
         Appeal.ban_id.in_(bans),
     )).delete(synchronize_session=False)
     Ban.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+    UserWarning.query.filter_by(user_id=user_id).delete(synchronize_session=False)
     Report.query.filter(or_(
         Report.reporter_id == user_id,
         Report.target_author_id == user_id,
@@ -286,6 +295,9 @@ def _stage_user_purge(target):
     )
     DeletionRecord.query.filter_by(admin_id=user_id).update(
         {'admin_id': None}, synchronize_session=False,
+    )
+    UserWarning.query.filter_by(issued_by_id=user_id).update(
+        {'issued_by_id': None}, synchronize_session=False,
     )
 
     db.session.delete(target)

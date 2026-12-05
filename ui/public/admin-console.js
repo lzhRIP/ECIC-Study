@@ -145,7 +145,7 @@ function render() {
   const main = $('#main');
   main.innerHTML = `<h2>${TABS.find(t => t[0] === tab)[1]}</h2><div id="view"><p class="empty">加载中…</p></div>`;
   VIEWS[tab]($('#view')).catch(e => { $('#view').innerHTML = `<p class="empty" style="color:var(--danger)">${esc(e.message)}</p>`; });
-  updateHeader();
+  if (tab !== 'overview') updateHeader();
 }
 
 function pager(total, page, perPage, hasMore, onLoad) {
@@ -466,8 +466,8 @@ VIEWS.reports = async (view, page = 1, status = window._rpStatus || 'pending') =
     ${r.author_warning_count > 0 ? `<p class="muted" style="color:var(--danger)">该作者已被警告 ${r.author_warning_count} 次（累计 3 次将进入封禁评估）</p>` : ''}
     ${r.status === 'pending' ? `<div class="actions">
       <button class="small" data-act="dismiss">驳回举报</button>
-      <button class="small" data-act="warn">删除内容但不封禁</button>
-      <button class="small danger" data-act="ban">封禁作者并删除内容</button>
+      ${r.target_id ? `<button class="small" data-act="warn">删除内容但不封禁</button>` : ''}
+      <button class="small danger" data-act="ban">${r.target_id ? '封禁作者并删除内容' : '封禁作者'}</button>
     </div>` : `<p class="muted">处理人 ${esc(r.handler)} · ${fmt(r.handled_at)}</p>`}
   </div>`).join('');
   list.onclick = async e => {
@@ -478,22 +478,26 @@ VIEWS.reports = async (view, page = 1, status = window._rpStatus || 'pending') =
     if (btn.dataset.act === 'dismiss') {
       if (!await askConfirm('驳回举报', `确定驳回这条对《${r.target_title}》的举报？内容将保留。`)) return;
       await api(`/api/admin/reports/${id}/dismiss`, { method: 'POST' });
-      toast('已驳回'); render(); updateHeader();
+      toast('已驳回'); render();
       return;
     }
     if (btn.dataset.act === 'warn') {
+      if (!r.target_id) { toast('封禁评估不含具体内容，请选择驳回或直接封禁'); return; }
       if (!r.target_author) { toast('被举报作者已不存在，无法警告'); return; }
       if (!await askConfirm('删除内容并警告',
         `将删除《${r.target_title}》，不封禁作者，同时警告 ${r.target_author}（当前累计 ${r.author_warning_count} 次）。警告满 3 次会自动提交封禁评估。`)) return;
       const res = await api(`/api/admin/reports/${id}/warn`, { method: 'POST', body: {} });
-      toast(res.msg || '已删除内容并警告'); render(); updateHeader();
+      toast(res.msg || '已删除内容并警告'); render();
       return;
     }
-    if (!await askConfirm('封禁并删除', `将隐藏《${r.target_title}》并进入封禁流程。`)) return;
+    const banConfirmMsg = r.target_id
+      ? `将隐藏《${r.target_title}》并进入封禁流程。`
+      : `将对 ${r.target_author} 进入封禁流程。`;
+    if (!await askConfirm(r.target_id ? '封禁并删除' : '封禁作者', banConfirmMsg)) return;
     const ban = await askBanDays(`封禁 ${r.target_author}（举报处置）`);
     if (!ban) return;
     const res = await api(`/api/admin/reports/${id}/ban`, { method: 'POST', body: ban });
-    toast(res.msg || `已封禁 ${r.target_author} ${ban.days} 天`); render(); updateHeader();
+    toast(res.msg || `已封禁 ${r.target_author} ${ban.days} 天`); render();
   };
   view.querySelector('#rp-pager').appendChild(pager(data.total, page, 10, data.has_more, n => VIEWS.reports(view, n, status)));
 };
@@ -709,7 +713,7 @@ VIEWS.feedback = async (view, page = 1, status = window._fbStatus || 'all') => {
   const data = await api(`/api/feedback?status=${status}&page=${page}&per_page=10`);
   view.innerHTML = `
     <div class="filters">${['all', 'new', 'read', 'archived'].map(k =>
-      `<button class="small ${status === k ? 'primary' : ''}" data-st="${k}">${{ all: '全部', new: '未读', read: '已读/已处理', archived: '已归档' }[k]} (${k === 'all' ? data.total : (data.counts[k] ?? 0)})</button>`).join('')}</div>
+      `<button class="small ${status === k ? 'primary' : ''}" data-st="${k}">${{ all: '全部', new: '未读', read: '已读/已处理', archived: '已归档' }[k]} (${k === 'all' ? (data.counts.total ?? data.total) : (data.counts[k] ?? 0)})</button>`).join('')}</div>
     <div id="fb-list"></div><div id="fb-pager"></div>`;
   view.querySelectorAll('[data-st]').forEach(b => b.onclick = () => VIEWS.feedback(view, 1, b.dataset.st));
   const list = view.querySelector('#fb-list');
@@ -731,19 +735,19 @@ VIEWS.feedback = async (view, page = 1, status = window._fbStatus || 'all') => {
     const receipt = btn.closest('[data-id]').dataset.id;
     if (btn.dataset.act === 'handle') {
       await api(`/api/feedback/${receipt}/handle`, { method: 'POST' });
-      toast('已标记为处理'); render(); updateHeader();
+      toast('已标记为处理'); render();
       return;
     }
     if (btn.dataset.act === 'archive' || btn.dataset.act === 'restore') {
       const status = btn.dataset.act === 'archive' ? 'archived' : 'read';
       await api(`/api/feedback/${receipt}`, { method: 'PATCH', body: { status } });
       toast(btn.dataset.act === 'archive' ? '已归档' : '已恢复');
-      render(); updateHeader();
+      render();
       return;
     }
     if (!await askConfirm('删除意见', '确定删除这条匿名意见？')) return;
     await api(`/api/feedback/${receipt}`, { method: 'DELETE' });
-    toast('已删除'); render(); updateHeader();
+    toast('已删除'); render();
   };
   view.querySelector('#fb-pager').appendChild(pager(data.total, page, 10, data.has_more, n => VIEWS.feedback(view, n, status)));
 };
