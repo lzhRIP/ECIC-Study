@@ -22,6 +22,7 @@ from app.models.moderation import (
     EditRecord,
     EditRequest,
     Report,
+    UserWarning,
 )
 from app.models.user import User
 from app.routes.hub import MODULES
@@ -43,9 +44,12 @@ from app.services.moderation import (
     ban_days_choices,
     ban_user,
     get_setting,
+    hide_report_target,
     reject_page,
     record_deletion,
     set_setting,
+    warn_user,
+    warning_count,
 )
 
 bp = Blueprint('admin_api', __name__, url_prefix='/api/admin')
@@ -160,6 +164,7 @@ def _report_payload(report):
         'target_author_id': report.target_author_id,
         'target_author': author.username if author else '',
         'target_author_role': author.role if author else '',
+        'author_warning_count': warning_count(report.target_author_id) if report.target_author_id else 0,
         'handler': report.handled_by.username if report.handled_by else '',
         'handled_at': iso(report.handled_at),
         'created_at': iso(report.created_at),
@@ -607,14 +612,44 @@ def ban_from_report(report_id):
         evidence = snapshot[1] if snapshot else ''
     reason = str(data.get('reason') or '').strip() or f'举报处置：{report.reason}'
     ban_user(target, days, reason, admin, evidence=evidence)
+    hidden_title = hide_report_target(report, admin, f'{reason}（封禁 {target.username} {days} 天，内容一并隐藏）')
     report.status = 'actioned'
     report.handled_by_id = admin.id
     report.handled_at = datetime.utcnow()
     db.session.commit()
     return jsonify({
-        'msg': f'已封禁 {target.username} {days} 天',
+        'msg': f'已封禁 {target.username} {days} 天，内容《{hidden_title or report.target_title}》已删除',
         'report': _report_payload(report),
     }), 200
+
+
+@bp.route('/reports/<int:report_id>/warn', methods=['POST'])
+@admin_required
+def warn_from_report(report_id):
+    """删除被举报内容但不封禁作者，同时给作者记一次警告。"""
+    admin = current_user()
+    report = db.session.get(Report, report_id)
+    if not report:
+        return jsonify({'msg': '举报不存在'}), 404
+    if report.status != 'pending':
+        return jsonify({'msg': '该举报已处理'}), 409
+    target = db.session.get(User, report.target_author_id) if report.target_author_id else None
+    if not target:
+        return jsonify({'msg': '被举报内容的作者已不存在'}), 404
+    if target.role == 'admin':
+        return jsonify({'msg': '管理员账号不可被警告'}), 400
+    data = _json()
+    reason = str(data.get('reason') or '').strip() or f'举报处置：{report.reason}'
+    hidden_title = hide_report_target(report, admin, f'{reason}（删除内容并警告 {target.username}）')
+    count = warn_user(target, reason, admin, report_id=report.id)
+    report.status = 'actioned'
+    report.handled_by_id = admin.id
+    report.handled_at = datetime.utcnow()
+    db.session.commit()
+    msg = f'已删除内容《{hidden_title or report.target_title}》并警告 {target.username}（累计 {count} 次）'
+    if count >= 3:
+        msg += '，已自动提交封禁评估'
+    return jsonify({'msg': msg, 'warning_count': count, 'report': _report_payload(report)}), 200
 
 
 # ---------- 申诉审批 ----------

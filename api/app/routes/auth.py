@@ -30,7 +30,7 @@ USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9_\-\u4e00-\u9fff]{3,24}$')
 def _user_payload(user):
     if not user:
         return None
-    return {
+    payload = {
         'id': user.id,
         'username': user.username,
         'email': user.email,
@@ -42,6 +42,10 @@ def _user_payload(user):
         'grade': user.grade or '',
         'club_name': user.club_name or '',
     }
+    if user.role not in ('admin', 'guest'):
+        from app.services.moderation import warning_count
+        payload['warning_count'] = warning_count(user.id)
+    return payload
 
 
 def _session_user():

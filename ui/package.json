@@ -1,7 +1,7 @@
 {
   "name": "ecicaistudyspaceui",
   "private": true,
-  "version": "1.7.4",
+  "version": "1.7.4-patch1",
   "type": "module",
   "scripts": {
     "dev": "vite",

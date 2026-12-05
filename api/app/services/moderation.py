@@ -20,6 +20,7 @@ from app.models.moderation import (
     EditRequest,
     Report,
     SiteSetting,
+    UserWarning,
 )
 from app.models.user import User
 
@@ -283,6 +284,78 @@ def record_deletion(admin, target_type, title, reason):
         admin_id=admin.id if admin else None,
         admin_name=admin.username if admin else '系统代管',
     ))
+
+
+def hide_report_target(report, admin, reason):
+    """举报处置时隐藏被举报内容（等价于删除展示），并写入删除公示。返回标题。"""
+    title = report.target_title or ''
+    if report.target_type == 'page':
+        item = db.session.get(ContentItem, report.target_id)
+        if item:
+            title = item.title or title
+            item.status = 'hidden'
+            if item.review_note is not None:
+                item.review_note = reason[:500]
+    elif report.target_type == 'forum_post':
+        post = db.session.get(ForumPost, report.target_id)
+        if post:
+            title = post.title or title
+            post.is_hidden = True
+            post.hidden_at = datetime.utcnow()
+            post.hidden_by_id = admin.id if admin else None
+            post.hidden_reason = (reason or '')[:255]
+    elif report.target_type == 'forum_comment':
+        comment = db.session.get(ForumComment, report.target_id)
+        if comment:
+            comment.is_hidden = True
+            comment.hidden_at = datetime.utcnow()
+            comment.hidden_by_id = admin.id if admin else None
+            comment.hidden_reason = (reason or '')[:255]
+    elif report.target_type == 'hub_comment':
+        comment = db.session.get(ContentComment, report.target_id)
+        if comment:
+            comment.is_hidden = True
+            comment.hidden_at = datetime.utcnow()
+            comment.hidden_by_id = admin.id if admin else None
+    if title:
+        record_deletion(admin, report.target_type, title, reason)
+    return title
+
+
+def warning_count(user_id):
+    return UserWarning.query.filter(UserWarning.user_id == user_id).count()
+
+
+def warn_user(user, reason, admin, report_id=None):
+    """记录一条警告；累计满 3 次时自动生成一条待处理的封禁评估举报。"""
+    db.session.add(UserWarning(
+        user_id=user.id,
+        reason=(reason or '')[:1000],
+        report_id=report_id,
+        issued_by_id=admin.id if admin else None,
+    ))
+    db.session.flush()
+    count = warning_count(user.id)
+    if count >= 3 and user.role != 'admin':
+        exists = Report.query.filter(
+            Report.target_author_id == user.id,
+            Report.status == 'pending',
+            Report.reason.like('警告累计%'),
+        ).first()
+        if not exists:
+            history = UserWarning.query.filter_by(user_id=user.id).order_by(UserWarning.created_at).all()
+            evidence = '\n'.join(
+                f'[{w.created_at.strftime("%Y-%m-%d")}] {w.reason}' for w in history if w.reason
+            )
+            create_report(
+                'forum_post', 0,
+                reason=f'警告累计 {count} 次：请审核是否封禁 {user.username}',
+                reporter_id=None,
+                author_id=user.id,
+                title=f'{user.username} 的封禁评估',
+                evidence=evidence or '累计三次警告',
+            )
+    return count
 
 
 def record_edit(editor, page, reason):

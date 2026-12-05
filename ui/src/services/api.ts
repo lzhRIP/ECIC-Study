@@ -32,6 +32,8 @@ export interface SessionUser {
   class_name?: string;
   grade?: string;
   club_name?: string;
+  /** 被警告次数（管理员/访客不返回） */
+  warning_count?: number;
 }
 
 export interface SessionResponse {

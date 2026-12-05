@@ -55,6 +55,22 @@ class Ban(db.Model):
     banned_by = db.relationship('User', foreign_keys=[banned_by_id])
 
 
+class UserWarning(db.Model):
+    """删除内容但不封禁作者时发出的警告。累计三次会生成一条封禁评估举报。"""
+
+    __tablename__ = 'user_warning'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=False, index=True)
+    reason = db.Column(db.Text, nullable=False, default='')
+    report_id = db.Column(db.Integer, nullable=True, index=True)
+    issued_by_id = db.Column(db.Integer, db.ForeignKey('user.id'), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow, index=True)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+    issued_by = db.relationship('User', foreign_keys=[issued_by_id])
+
+
 class Appeal(db.Model):
     __tablename__ = 'ban_appeal'
 
