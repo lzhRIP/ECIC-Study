@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
-import { Check, CheckCircle2, Loader2, Lock } from 'lucide-react';
+import { Check, CheckCircle2, Loader2, Lock, ArrowLeft } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -45,9 +45,20 @@ export function FeedbackPage() {
     }
   };
 
+  const backLink = (
+    <Link
+      to="/"
+      className="inline-flex items-center gap-2 text-[11.5px] text-[#8e836f] transition-colors hover:text-[#3b362e] dark:text-[#988e7c] dark:hover:text-[#dfdad0]"
+    >
+      <ArrowLeft className="h-3.5 w-3.5" />
+      返回主页
+    </Link>
+  );
+
   if (done) {
     return (
       <div className="mx-auto w-full max-w-[720px] pb-20">
+        <div className="pt-6">{backLink}</div>
         <PageHeader title="意见共享箱" />
         <div className="paper-card mt-6 px-6 py-14 text-center sm:px-10">
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#E9F0EA] text-[#3C5A4A] dark:bg-[#1B2620] dark:text-[#9CC0AA]">
@@ -67,6 +78,7 @@ export function FeedbackPage() {
 
   return (
     <div className="mx-auto w-full max-w-[720px] pb-20">
+      <div className="pt-6">{backLink}</div>
       <PageHeader
         title="意见共享箱"
         description="投稿任何关于学习库运营的建议，或任何关于学习部的问题。"

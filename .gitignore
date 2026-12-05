@@ -5,7 +5,7 @@ __pycache__/
 *.pyc
 *.pyo
 instance/
-data/
+/data/
 .env
 *.db
 *.sqlite3

@@ -73,6 +73,8 @@ class Config:
 
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(days=_env_int('JWT_ACCESS_DAYS', 7))
     GUEST_SESSION_DAYS = _env_int('GUEST_SESSION_DAYS', 30)
+    # 登录页勾选「自动登录」后的保持天数：签发长有效期令牌并写入持久化 Cookie。
+    REMEMBER_LOGIN_DAYS = _env_int('REMEMBER_LOGIN_DAYS', 30)
     JWT_TOKEN_LOCATION = ['cookies']
     JWT_COOKIE_SECURE = _env_bool('JWT_COOKIE_SECURE', PRODUCTION)
     JWT_COOKIE_SAMESITE = 'Lax'

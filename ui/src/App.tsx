@@ -6,7 +6,7 @@ import { SiteHeader } from '@/components/layout/SiteHeader';
 import { CommandPalette } from '@/components/layout/CommandPalette';
 import { AccountGateProvider } from '@/components/layout/AccountGate';
 import { ToastProvider } from '@/components/ui/toast';
-import { AuthProvider } from '@/contexts/AuthContext';
+import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { AdminRoute } from '@/components/ProtectedRoute';
 import { getItem, setItem } from './utils/localStorage';
 import { NotLoggedInPage } from './components/pages/NotLoggedInPage';
@@ -59,6 +59,7 @@ function AppContent() {
   const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
   const progressRef = useRef<HTMLDivElement | null>(null);
+  const { user } = useAuth();
 
   const currentPage = location.pathname.slice(1) || 'home';
 
@@ -127,6 +128,16 @@ function AppContent() {
       </a>
       <div ref={progressRef} className="reading-progress fixed left-0 top-0 z-50 h-[1.5px] bg-[#B4552D]" aria-hidden="true" />
       <SiteHeader currentPage={currentPage} onOpenSearch={() => setSearchOpen(true)} />
+      {user && user.role !== 'admin' && (user.warning_count ?? 0) > 0 && (
+        <div className="border-b border-[#7f2a1c] bg-[#a33322] px-4 py-2.5 text-[#ffffff] dark:bg-[#8c2c1d]" role="alert">
+          <div className="mx-auto flex w-full max-w-[1240px] flex-wrap items-center justify-center gap-2.5 text-[12.5px] leading-5">
+            <span className="font-medium">您因为发表不当言论或相关内容被警告</span>
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-[#ffffff66] bg-[#ffffff1f] px-2 py-0.5 text-[11px]">
+              已被警告 {user.warning_count} 次
+            </span>
+          </div>
+        </div>
+      )}
       <CommandPalette open={searchOpen} onOpenChange={setSearchOpen} />
 
       <main id="main-content" className="relative overflow-x-hidden">
