@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BookPlus, CalendarDays, ChevronRight, Database, ListChecks, Pencil, Settings2 } from 'lucide-react';
-import { getProfile, getStats } from './store';
-import { isCheckedInToday, getCheckinRecords } from './checkin';
+import { getCheckinRecords, getProfile, getStats } from './store';
+import { isCheckedInToday } from './checkin';
 import { usePageShow } from './use-page-show';
 import { PageHead, Panel, Stat, VocabNav } from './components';
 
@@ -14,7 +14,7 @@ export function VocabProfilePage() {
   usePageShow(() => {
     setProfile(getProfile());
     setStats(getStats());
-  });
+  }, true);
 
   const checkedToday = isCheckedInToday(getCheckinRecords());
   const nickname = profile.nickname || '未设置昵称';

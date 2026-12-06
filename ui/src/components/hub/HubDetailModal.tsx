@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   Bookmark,
   Download,
@@ -24,18 +24,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast-context';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAccountGate } from '@/components/layout/AccountGate';
-import {
-  addHubComment,
-  deleteCommentAttachment,
-  deleteHubAttachment,
-  deleteHubComment,
-  deleteHubItem,
-  getHubItem,
-  toggleHubReaction,
-  uploadCommentFiles,
-  type HubComment,
-  type HubItem,
-} from '@/services/hubApi';
+import type { HubComment, HubItem, HubReaction } from '@/services/hubApi';
+import { hubCollection } from '@/lib/hubCollectionClient';
 import type { HubModuleConfig } from '@/lib/hubConfig';
 import { formatBytes, formatDate, formatRelativeTime, getInitials, safeLinkUrl } from '@/lib/hubUtils';
 import { cn } from '@/lib/utils';
@@ -107,9 +97,9 @@ function AttachmentPreview({
   }, [loading]);
 
   return (
-    <div className={cn('mt-2 overflow-hidden rounded-md border border-[#ded8ce] bg-[#FFFFFF] dark:border-[#39352d] dark:bg-[#1d1b17]', compact ? 'p-2' : 'p-3')}>
+    <div className={cn('mt-2 overflow-hidden rounded-md border border-[color:var(--panel-line,#ded8ce)] bg-[#FFFFFF] dark:border-[#39352d] dark:bg-[#1d1b17]', compact ? 'p-2' : 'p-3')}>
       <div className="mb-2 flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-[11px] text-[#6f6657] dark:text-[#c6bfb2]">{attachment.original_name}</span>
+        <span className="min-w-0 flex-1 truncate text-[11px] text-[color:var(--page-muted,#6f6657)] dark:text-[#c6bfb2]">{attachment.original_name}</span>
         <a
           href={attachment.preview_url}
           target="_blank"
@@ -122,12 +112,12 @@ function AttachmentPreview({
           <a
             href={attachment.url}
             download={attachment.original_name}
-            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-[#6f6657] hover:bg-[#eeeae3] dark:text-[#c6bfb2] dark:hover:bg-[#292620]"
+            className="shrink-0 rounded px-1.5 py-0.5 text-[11px] text-[color:var(--page-muted,#6f6657)] hover:bg-[color:var(--panel-soft,#eeeae3)] dark:text-[#c6bfb2] dark:hover:bg-[#292620]"
           >
             下载
           </a>
         )}
-        <button type="button" onClick={onClose} aria-label="关闭预览" className="shrink-0 rounded p-0.5 text-[#9e917b] hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]">
+        <button type="button" onClick={onClose} aria-label="关闭预览" className="shrink-0 rounded p-0.5 text-[color:var(--page-faint,#9e917b)] hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]">
           <X className="h-3.5 w-3.5" />
         </button>
       </div>
@@ -143,11 +133,11 @@ function AttachmentPreview({
         <div className="relative overflow-hidden rounded bg-white">
           {loading && (
             <div className="absolute inset-0 z-10 grid place-items-center bg-[#FFFFFF]/95 px-6 text-center dark:bg-[#1d1b17]/95">
-              <span className="inline-flex flex-col items-center gap-2 text-[11.5px] text-[#918673] dark:text-[#aea391]">
+              <span className="inline-flex flex-col items-center gap-2 text-[11.5px] text-[color:var(--page-faint,#918673)] dark:text-[#aea391]">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 <span>正在打开预览{attachment.size ? ` · ${formatBytes(attachment.size)}` : ''}</span>
                 {slow && (
-                  <span className="max-w-[260px] leading-5 text-[10.5px] text-[#a89d8a]">
+                  <span className="max-w-[260px] leading-5 text-[10.5px] text-[color:var(--page-faint,#a89d8a)]">
                     文件较大或网络较慢，加载可能需要一些时间。也可使用「新窗口打开」。
                   </span>
                 )}
@@ -163,7 +153,7 @@ function AttachmentPreview({
         </div>
       )}
       {kind === 'open' && (
-        <p className="py-6 text-center text-[12px] text-[#918673] dark:text-[#aea391]">
+        <p className="py-6 text-center text-[12px] text-[color:var(--page-faint,#918673)] dark:text-[#aea391]">
           该格式不支持内嵌预览，可使用「新窗口打开」或下载至本地查看。
         </p>
       )}
@@ -176,8 +166,6 @@ interface HubDetailModalProps {
   itemId: number | null;
   config: HubModuleConfig;
   onClose: () => void;
-  onChanged: () => void;
-  onItemPatch: (id: number, patch: Partial<HubItem>) => void;
   onEdit: (item: HubItem) => void;
 }
 
@@ -186,89 +174,61 @@ export function HubDetailModal({
   itemId,
   config,
   onClose,
-  onChanged,
-  onItemPatch,
   onEdit,
 }: HubDetailModalProps) {
   const { toast } = useToast();
   const { status, user } = useAuth();
   const { ensureAccount } = useAccountGate();
-  const [item, setItem] = useState<HubItem | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  useSyncExternalStore(hubCollection.subscribe, hubCollection.getRevision);
+  const detail = open && itemId ? hubCollection.getDetail(itemId) : undefined;
+  const item = detail?.item;
+  const loading = status === 'loading' || detail?.loading;
+  const reacting = detail?.reacting;
+  const error = detail?.error ? '内容加载失败，请重试。' : '';
+  const activeDetail = useRef<object | null>(null);
   const [commentBody, setCommentBody] = useState('');
   const [commenting, setCommenting] = useState(false);
   const [commentFiles, setCommentFiles] = useState<File[]>([]);
-  const [uploadingCommentFiles, setUploadingCommentFiles] = useState(false);
   const commentFileRef = useRef<HTMLInputElement | null>(null);
-  const [reacting, setReacting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [previewKey, setPreviewKey] = useState<string | null>(null);
 
   const requireAuth = () => ensureAccount();
 
-  const loadItem = useCallback(async () => {
+  const loadItem = () => {
     if (!itemId) return;
-    setLoading(true);
-    setError('');
     setPreviewKey(null);
-    try {
-      const data = await getHubItem(itemId);
-      setItem(data);
-    } catch (loadError) {
-      console.error('获取内容详情失败:', loadError);
-      setError('内容加载失败，请重试。');
-    } finally {
-      setLoading(false);
-    }
-  }, [itemId]);
+    void hubCollection.loadDetail(itemId);
+  };
+
+  useLayoutEffect(() => {
+    if (!open || !itemId) return;
+    activeDetail.current = {};
+    return () => {
+      activeDetail.current = null;
+      hubCollection.cancelDetail(itemId);
+    };
+  }, [open, itemId]);
 
   useEffect(() => {
-    if (!open || !itemId) {
-      setItem(null);
-      return;
-    }
+    if (!open || !itemId || status === 'loading') return;
     setCommentBody('');
     setCommentFiles([]);
+    setCommenting(false);
+    setDeleting(false);
     setConfirmDelete(false);
-    loadItem();
-  }, [open, itemId, loadItem]);
+    setPreviewKey(null);
+    void hubCollection.loadDetail(itemId);
+  }, [open, itemId, status]);
 
-  const handleReaction = async (reactionType: 'like' | 'favorite') => {
+  const handleReaction = async (reactionType: HubReaction) => {
     if (!item || reacting || !requireAuth()) return;
-    const wasActive = reactionType === 'like' ? item.liked : item.favorited;
-    const previous = item;
-    const optimistic = reactionType === 'like'
-      ? { liked: !wasActive, likes: Math.max(0, previous.likes + (wasActive ? -1 : 1)) }
-      : { favorited: !wasActive, favorites: Math.max(0, previous.favorites + (wasActive ? -1 : 1)) };
-
-    // 先更新界面，网络请求在后台进行
-    setItem((current) => current ? { ...current, ...optimistic } : current);
-    setReacting(true);
     try {
-      const result = await toggleHubReaction(item.id, reactionType);
-      setItem((current) => current ? {
-        ...current,
-        likes: result.likes,
-        favorites: result.favorites,
-        liked: result.liked,
-        favorited: result.favorited,
-      } : current);
-      onItemPatch(item.id, result);
+      await hubCollection.toggleReaction(item.id, reactionType);
     } catch (reactionError) {
-      // 失败时回滚，不影响用户理解
-      setItem((current) => current ? {
-        ...current,
-        likes: previous.likes,
-        favorites: previous.favorites,
-        liked: previous.liked,
-        favorited: previous.favorited,
-      } : current);
       console.error('互动失败:', reactionError);
       toast({ title: '操作失败', description: '请重试。', variant: 'error' });
-    } finally {
-      setReacting(false);
     }
   };
 
@@ -278,6 +238,7 @@ export function HubDetailModal({
     if (!body) return;
     const itemId = item.id;
     const pendingFiles = commentFiles;
+    const active = activeDetail.current;
     setCommenting(true);
     // 评论先乐观插入，网络请求在后台进行
     const optimisticId = -Date.now();
@@ -304,53 +265,27 @@ export function HubDetailModal({
         preview_url: '',
       })),
     };
-    setItem((current) => current ? {
-      ...current,
-      comments: [...(current.comments || []), optimisticComment],
-      comments_count: current.comments_count + 1,
-    } : current);
-    onItemPatch(itemId, { comments_count: item.comments_count + 1 });
     setCommentBody('');
     setCommentFiles([]);
     try {
-      let comment: HubComment = await addHubComment(itemId, body);
-      if (pendingFiles.length) {
-        try {
-          const attachments = await uploadCommentFiles(comment.id, pendingFiles);
-          comment = { ...comment, attachments };
-        } catch (uploadError) {
-          console.error('评论附件上传失败:', uploadError);
-          toast({ title: '评论已发布，附件上传失败', description: '评论已保存，附件可稍后单独上传。', variant: 'error' });
-        }
+      const result = await hubCollection.addComment(itemId, optimisticComment, pendingFiles);
+      if (result && activeDetail.current === active) {
+        console.error('评论附件上传失败:', result.attachmentError);
+        toast({ title: '评论已发布，附件上传失败', description: '评论已保存，附件可稍后单独上传。', variant: 'error' });
       }
-      setItem((current) => current ? {
-        ...current,
-        comments: (current.comments || []).map((entry) => entry.id === optimisticId ? comment : entry),
-      } : current);
     } catch (commentError) {
-      setItem((current) => current ? {
-        ...current,
-        comments: (current.comments || []).filter((entry) => entry.id !== optimisticId),
-        comments_count: Math.max(0, current.comments_count - 1),
-      } : current);
-      onItemPatch(itemId, { comments_count: item.comments_count });
+      if (activeDetail.current !== active) return;
       console.error('评论失败:', commentError);
       toast({ title: '评论失败', description: '请重试。', variant: 'error' });
     } finally {
-      setCommenting(false);
-      setUploadingCommentFiles(false);
+      if (activeDetail.current === active) setCommenting(false);
     }
   };
 
   const handleDeleteCommentAttachment = async (commentId: number, attachmentId: number) => {
+    if (!item) return;
     try {
-      await deleteCommentAttachment(attachmentId);
-      setItem((current) => current ? {
-        ...current,
-        comments: (current.comments || []).map((comment) => comment.id === commentId
-          ? { ...comment, attachments: (comment.attachments || []).filter((attachment) => attachment.id !== attachmentId) }
-          : comment),
-      } : current);
+      await hubCollection.deleteCommentAttachment(item.id, commentId, attachmentId);
     } catch (deleteError) {
       console.error('删除评论附件失败:', deleteError);
       toast({ title: '删除失败', description: '请稍后重试。', variant: 'error' });
@@ -384,13 +319,7 @@ export function HubDetailModal({
   const handleDeleteComment = async (commentId: number) => {
     if (!item) return;
     try {
-      await deleteHubComment(commentId);
-      setItem((current) => current ? {
-        ...current,
-        comments: (current.comments || []).filter((comment) => comment.id !== commentId),
-        comments_count: Math.max(0, current.comments_count - 1),
-      } : current);
-      onChanged();
+      await hubCollection.deleteComment(item.id, commentId);
     } catch (deleteError) {
       console.error('删除评论失败:', deleteError);
       toast({ title: '删除失败', description: '请重试。', variant: 'error' });
@@ -400,13 +329,7 @@ export function HubDetailModal({
   const handleDeleteAttachment = async (attachmentId: number) => {
     if (!item) return;
     try {
-      await deleteHubAttachment(attachmentId);
-      setItem((current) => current ? {
-        ...current,
-        attachments: (current.attachments || []).filter((attachment) => attachment.id !== attachmentId),
-        attachments_count: Math.max(0, current.attachments_count - 1),
-      } : current);
-      onChanged();
+      await hubCollection.deleteAttachment(item.id, attachmentId);
     } catch (deleteError) {
       console.error('删除附件失败:', deleteError);
       toast({ title: '附件删除失败', description: '请重试。', variant: 'error' });
@@ -419,17 +342,20 @@ export function HubDetailModal({
       setConfirmDelete(true);
       return;
     }
+    const active = activeDetail.current;
     setDeleting(true);
     try {
-      await deleteHubItem(item.id);
-      toast({ title: '内容已删除', variant: 'success' });
-      onChanged();
-      onClose();
+      const sameSession = await hubCollection.deleteItem(item);
+      if (sameSession && activeDetail.current === active) {
+        toast({ title: '内容已删除', variant: 'success' });
+        onClose();
+      }
     } catch (deleteError) {
+      if (activeDetail.current !== active) return;
       console.error('删除内容失败:', deleteError);
       toast({ title: '删除失败', description: '请重试。', variant: 'error' });
     } finally {
-      setDeleting(false);
+      if (activeDetail.current === active) setDeleting(false);
     }
   };
 
@@ -448,7 +374,7 @@ export function HubDetailModal({
         </div>
       ) : error || !item ? (
         <div className="flex min-h-[320px] flex-col items-center justify-center p-8 text-center">
-          <p className="text-[16px] font-semibold text-[#171512] dark:text-[#edebe6]">{error || '内容不存在'}</p>
+          <p className="text-[16px] font-semibold text-[color:var(--page-ink,#171512)] dark:text-[#edebe6]">{error || '内容不存在'}</p>
           <div className="mt-4 flex items-center gap-2">
             {error && <Button variant="outline" onClick={loadItem}>重试</Button>}
             <Button variant="ghost" onClick={onClose}>关闭</Button>
@@ -456,24 +382,24 @@ export function HubDetailModal({
         </div>
       ) : (
         <div className="flex max-h-[88vh] flex-col">
-          <div className="shrink-0 border-b border-[#e8e4dd] bg-[#FFFFFF] px-6 pb-6 pt-7 dark:border-[#2c2923] dark:bg-[#1d1b17] sm:px-8">
+          <div className="shrink-0 border-b border-[color:var(--panel-line,#e8e4dd)] bg-[#FFFFFF] px-6 pb-6 pt-7 dark:border-[#2c2923] dark:bg-[#1d1b17] sm:px-8">
             <div className="pr-10">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#a39783]">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[color:var(--page-faint,#a39783)]">
                 <span className={cn("inline-flex items-center gap-1", config.text)}>
                   <Icon className="h-3 w-3" />
                   {config.shortTitle}
                 </span>
-                {item.is_pinned && <span className="text-[#696153] dark:text-[#bbb3a4]">推荐</span>}
+                {item.is_pinned && <span className="text-[color:var(--page-muted,#696153)] dark:text-[#bbb3a4]">推荐</span>}
               </div>
-              <h2 className="mt-3 text-[25px] font-semibold leading-[1.28] tracking-[-0.02em] text-[#171512] dark:text-[#edebe6] sm:text-[29px]">
+              <h2 className="mt-3 text-[25px] font-semibold leading-[1.28] tracking-[-0.02em] text-[color:var(--page-ink,#171512)] dark:text-[#edebe6] sm:text-[29px]">
                 {item.title}
               </h2>
-              <p className="mt-3 max-w-3xl text-[13px] leading-6 text-[#564f44] dark:text-[#cbc4b9]">{item.summary}</p>
-              <div className="mt-4 flex flex-wrap items-center gap-3 text-[11px] text-[#9e917b] dark:text-[#aea391]">
+              <p className="mt-3 max-w-3xl text-[13px] leading-6 text-[color:var(--page-ink-secondary,#564f44)] dark:text-[#cbc4b9]">{item.summary}</p>
+              <div className="mt-4 flex flex-wrap items-center gap-3 text-[11px] text-[color:var(--page-faint,#9e917b)] dark:text-[#aea391]">
                 <span className="inline-flex items-center gap-2">
                   <Avatar className="h-7 w-7">
                     <AvatarImage src={item.author.avatar_url} alt={item.author.name} />
-                    <AvatarFallback className="bg-[#eae6e0] text-[10px] text-[#6f6657] dark:bg-[#322e27] dark:text-[#dfdad0]">{getInitials(item.author.name)}</AvatarFallback>
+                    <AvatarFallback className="bg-[color:var(--panel-selected,#eae6e0)] text-[10px] text-[color:var(--page-muted,#6f6657)] dark:bg-[#322e27] dark:text-[#dfdad0]">{getInitials(item.author.name)}</AvatarFallback>
                   </Avatar>
                   {item.author.name}
                 </span>
@@ -488,7 +414,7 @@ export function HubDetailModal({
             <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_240px]">
               <div className="min-w-0 space-y-6">
                 <div>
-                  <p className="whitespace-pre-wrap break-words text-[15px] leading-8 text-[#4a453b] dark:text-[#dfdad0]">
+                  <p className="whitespace-pre-wrap break-words text-[15px] leading-8 text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#dfdad0]">
                     {item.body || item.summary}
                   </p>
                 </div>
@@ -496,7 +422,7 @@ export function HubDetailModal({
                 {item.tags.length > 0 && (
                   <div className="flex flex-wrap gap-2">
                     {item.tags.map((tag) => (
-                      <span key={tag} className="rounded-sm bg-[#f4f2ed] px-3 py-1 text-[11px] text-[#8e836f] dark:bg-[#25221d] dark:text-[#aea391]">#{tag}</span>
+                      <span key={tag} className="rounded-sm bg-[color:var(--panel-soft,#f4f2ed)] px-3 py-1 text-[11px] text-[color:var(--page-faint,#8e836f)] dark:bg-[#25221d] dark:text-[#aea391]">#{tag}</span>
                     ))}
                   </div>
                 )}
@@ -506,7 +432,7 @@ export function HubDetailModal({
                     href={linkUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className={cn('inline-flex items-center gap-2 rounded-md border border-[#e2ddd4] bg-[#FFFFFF] px-4 py-2.5 text-sm font-medium text-[#4a453b] transition hover:bg-[#f6f4f1] dark:border-[#39352d] dark:bg-[#25221d] dark:text-[#dfdad0]', config.text)}
+                    className={cn('inline-flex items-center gap-2 rounded-md border border-[color:var(--panel-line-strong,#e2ddd4)] bg-[#FFFFFF] px-4 py-2.5 text-sm font-medium text-[color:var(--page-ink-secondary,#4a453b)] transition hover:bg-[color:var(--panel-soft,#f6f4f1)] dark:border-[#39352d] dark:bg-[#25221d] dark:text-[#dfdad0]', config.text)}
                   >
                     <ExternalLink className="h-4 w-4" /> 打开资料链接
                   </a>
@@ -514,7 +440,7 @@ export function HubDetailModal({
 
                 {item.attachments && item.attachments.length > 0 && (
                   <section>
-                    <h3 className="mb-3 flex items-center gap-2 text-[13px] font-medium text-[#171512] dark:text-[#edebe6]">
+                    <h3 className="mb-3 flex items-center gap-2 text-[13px] font-medium text-[color:var(--page-ink,#171512)] dark:text-[#edebe6]">
                       <Paperclip className="h-4 w-4" /> 附件（{item.attachments.length}）
                     </h3>
                     <div className="space-y-2">
@@ -523,28 +449,28 @@ export function HubDetailModal({
                         const previewing = previewKey === key;
                         return (
                           <div key={attachment.id}>
-                            <div className="group flex items-center gap-3 rounded-md border border-[#ded8ce] bg-[#f0ece6] px-4 py-3 transition hover:border-[#d3cec4] dark:border-[#2c2923] dark:bg-[#23201b] dark:hover:border-[#39352d]">
-                              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-[#FFFFFF] text-[#8e836f]  dark:bg-[#1d1b17] dark:text-[#cbc4b9]">
+                            <div className="group flex items-center gap-3 rounded-md border border-[color:var(--panel-line,#ded8ce)] bg-[var(--panel-soft,#f0ece6)] px-4 py-3 transition hover:border-[color:var(--panel-line-strong,#d3cec4)] dark:border-[#2c2923] dark:bg-[#23201b] dark:hover:border-[#39352d]">
+                              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-[#FFFFFF] text-[color:var(--page-faint,#8e836f)]  dark:bg-[#1d1b17] dark:text-[#cbc4b9]">
                                 <FileText className="h-5 w-5" />
                               </div>
                               <button type="button" onClick={() => setPreviewKey(previewing ? null : key)} className="min-w-0 flex-1 text-left" title="预览附件">
-                                <p className="truncate text-sm font-semibold text-[#3b362e] dark:text-[#dfdad0]">{attachment.original_name}</p>
-                                <p className="text-[11px] text-[#9e917b] dark:text-[#928775]">{formatBytes(attachment.size)}</p>
+                                <p className="truncate text-sm font-semibold text-[color:var(--page-ink-secondary,#3b362e)] dark:text-[#dfdad0]">{attachment.original_name}</p>
+                                <p className="text-[11px] text-[color:var(--page-faint,#9e917b)] dark:text-[#928775]">{formatBytes(attachment.size)}</p>
                               </button>
-                              <button type="button" onClick={() => setPreviewKey(previewing ? null : key)} className="rounded-sm p-2 text-[#8e836f] transition hover:bg-[#FFFFFF] hover:text-[#171512] dark:hover:bg-[#292620] dark:hover:text-white" title={previewing ? '收起预览' : '预览附件'}>
+                              <button type="button" onClick={() => setPreviewKey(previewing ? null : key)} className="rounded-sm p-2 text-[color:var(--page-faint,#8e836f)] transition hover:bg-[#FFFFFF] hover:text-[color:var(--page-ink,#171512)] dark:hover:bg-[#292620] dark:hover:text-white" title={previewing ? '收起预览' : '预览附件'}>
                                 <Eye className="h-4 w-4" />
                               </button>
                               <a
                                 href={attachment.url}
                                 download={attachment.original_name}
                                 onClick={() => toast({ title: '已开始下载', description: attachment.original_name })}
-                                className="rounded-sm p-2 text-[#8e836f] transition hover:bg-[#FFFFFF] hover:text-[#171512] dark:hover:bg-[#292620] dark:hover:text-white"
+                                className="rounded-sm p-2 text-[color:var(--page-faint,#8e836f)] transition hover:bg-[#FFFFFF] hover:text-[color:var(--page-ink,#171512)] dark:hover:bg-[#292620] dark:hover:text-white"
                                 title="下载附件"
                               >
                                 <Download className="h-4 w-4" />
                               </a>
                               {item.can_manage && (
-                                <button type="button" onClick={() => handleDeleteAttachment(attachment.id)} className="rounded-sm p-2 text-[#9e917b] transition hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]" title="删除附件">
+                                <button type="button" onClick={() => handleDeleteAttachment(attachment.id)} className="rounded-sm p-2 text-[color:var(--page-faint,#9e917b)] transition hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]" title="删除附件">
                                   <Trash2 className="h-4 w-4" />
                                 </button>
                               )}
@@ -558,26 +484,26 @@ export function HubDetailModal({
                 )}
 
                 <section>
-                  <h3 className="mb-3 flex items-center gap-2 text-[13px] font-medium text-[#171512] dark:text-[#edebe6]">
+                  <h3 className="mb-3 flex items-center gap-2 text-[13px] font-medium text-[color:var(--page-ink,#171512)] dark:text-[#edebe6]">
                     <MessageCircle className="h-4 w-4" /> 讨论（{item.comments_count}）
                   </h3>
                   <div className="space-y-3">
                     {(item.comments || []).length > 0 ? item.comments?.map((comment) => (
-                      <div key={comment.id} className="flex gap-3 rounded-md bg-[#f1efea] p-3 dark:bg-[#23201b]">
+                      <div key={comment.id} className="flex gap-3 rounded-md bg-[var(--panel-soft,#f1efea)] p-3 dark:bg-[#23201b]">
                         <Avatar className="h-8 w-8 shrink-0">
                           <AvatarImage src={comment.author.avatar_url} alt={comment.author.name} />
-                          <AvatarFallback className="bg-[#e8e4dd] text-[10px] text-[#564f44] dark:bg-[#39352d] dark:text-[#dfdad0]">{getInitials(comment.author.name)}</AvatarFallback>
+                          <AvatarFallback className="bg-[color:var(--panel-selected,#e8e4dd)] text-[10px] text-[color:var(--page-ink-secondary,#564f44)] dark:bg-[#39352d] dark:text-[#dfdad0]">{getInitials(comment.author.name)}</AvatarFallback>
                         </Avatar>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
-                            <p className="text-xs font-semibold text-[#3b362e] dark:text-[#dfdad0]">{comment.author.name} <span className="font-normal text-[#9e917b]">· {formatRelativeTime(comment.created_at)}</span></p>
+                            <p className="text-xs font-semibold text-[color:var(--page-ink-secondary,#3b362e)] dark:text-[#dfdad0]">{comment.author.name} <span className="font-normal text-[color:var(--page-faint,#9e917b)]">· {formatRelativeTime(comment.created_at)}</span></p>
                             {comment.can_delete && (
-                              <button type="button" onClick={() => handleDeleteComment(comment.id)} className="rounded-sm p-1 text-[#aea391] transition hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]">
+                              <button type="button" onClick={() => handleDeleteComment(comment.id)} className="rounded-sm p-1 text-[color:var(--page-faint,#aea391)] transition hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]">
                                 <Trash2 className="h-3.5 w-3.5" />
                               </button>
                             )}
                           </div>
-                          <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[#564f44] dark:text-[#cbc4b9]">{comment.body}</p>
+                          <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-[color:var(--page-ink-secondary,#564f44)] dark:text-[#cbc4b9]">{comment.body}</p>
                           {(comment.attachments || []).length > 0 && (
                             <div className="mt-2">
                               <div className="flex flex-wrap gap-1.5">
@@ -585,21 +511,21 @@ export function HubDetailModal({
                                   const key = `comment-${attachment.id}`;
                                   const previewing = previewKey === key;
                                   return (
-                                    <span key={attachment.id} className="group inline-flex max-w-full items-center gap-1 rounded-md border border-[#dbd4c9] bg-[#FFFFFF] pl-2 pr-1 py-1 dark:border-[#39352d] dark:bg-[#1d1b17]">
+                                    <span key={attachment.id} className="group inline-flex max-w-full items-center gap-1 rounded-md border border-[color:var(--panel-line-strong,#dbd4c9)] bg-[#FFFFFF] pl-2 pr-1 py-1 dark:border-[#39352d] dark:bg-[#1d1b17]">
                                       <button
                                         type="button"
                                         onClick={() => setPreviewKey(previewing ? null : key)}
-                                        className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-[#4a453b] transition-colors hover:text-[#98402F] dark:text-[#dfdad0] dark:hover:text-[#c6beb1]"
+                                        className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-[color:var(--page-ink-secondary,#4a453b)] transition-colors hover:text-[#98402F] dark:text-[#dfdad0] dark:hover:text-[#c6beb1]"
                                         title={previewing ? '收起预览' : '预览附件'}
                                       >
                                         <Paperclip className="h-3 w-3 shrink-0" />
                                         <span className="truncate">{attachment.original_name}</span>
-                                        <span className="shrink-0 text-[10px] text-[#9e917b]">{formatBytes(attachment.size)}</span>
+                                        <span className="shrink-0 text-[10px] text-[color:var(--page-faint,#9e917b)]">{formatBytes(attachment.size)}</span>
                                       </button>
                                       <button
                                         type="button"
                                         onClick={() => setPreviewKey(previewing ? null : key)}
-                                        className="rounded p-0.5 text-[#aea391] transition-colors hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]"
+                                        className="rounded p-0.5 text-[color:var(--page-faint,#aea391)] transition-colors hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]"
                                         aria-label="预览附件"
                                       >
                                         <Eye className="h-3 w-3" />
@@ -608,7 +534,7 @@ export function HubDetailModal({
                                         <button
                                           type="button"
                                           onClick={() => handleDeleteCommentAttachment(comment.id, attachment.id)}
-                                          className="rounded p-0.5 text-[#aea391] transition-colors hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]"
+                                          className="rounded p-0.5 text-[color:var(--page-faint,#aea391)] transition-colors hover:bg-[#F4E9E1] hover:text-[#98402F] dark:hover:bg-[#2e2b25]"
                                           aria-label="删除附件"
                                         >
                                           <X className="h-3 w-3" />
@@ -631,12 +557,10 @@ export function HubDetailModal({
                         </div>
                       </div>
                     )) : (
-                      <p className="rounded-md border border-dashed border-[#ded8ce] px-4 py-6 text-center text-sm text-[#9e917b] dark:border-[#2c2923] dark:text-[#928775]">暂无评论。</p>
+                      <p className="rounded-md border border-dashed border-[color:var(--panel-line,#ded8ce)] px-4 py-6 text-center text-sm text-[color:var(--page-faint,#9e917b)] dark:border-[#2c2923] dark:text-[#928775]">暂无评论。</p>
                     )}
                   </div>
                   <div className="mt-3">
-                    {status !== 'loading' ? (
-                      <>
                     <div className="flex gap-2">
                       <Textarea
                         value={commentBody}
@@ -668,71 +592,60 @@ export function HubDetailModal({
                       <button
                         type="button"
                         onClick={() => commentFileRef.current?.click()}
-                        disabled={commentFiles.length >= MAX_COMMENT_FILES || commenting || uploadingCommentFiles}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-[#d3cec4] px-2.5 py-1.5 text-[11px] text-[#6f6657] transition-colors duration-300 hover:border-[#8e836f] hover:text-[#3b362e] dark:border-[#39352d] dark:text-[#aea391] dark:hover:text-[#dfdad0]"
+                        disabled={commentFiles.length >= MAX_COMMENT_FILES || commenting}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-[color:var(--panel-line-strong,#d3cec4)] px-2.5 py-1.5 text-[11px] text-[color:var(--page-muted,#6f6657)] transition-colors duration-300 hover:border-[color:var(--panel-line-hover,#8e836f)] hover:text-[color:var(--page-ink-secondary,#3b362e)] dark:border-[#39352d] dark:text-[#aea391] dark:hover:text-[#dfdad0]"
                       >
                         <Paperclip className="h-3.5 w-3.5" />
                         添加附件
                       </button>
                       {commentFiles.map((file, index) => (
-                        <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded-md bg-[#ede8e0] pl-2 pr-1 py-1 text-[10.5px] text-[#6f6657] dark:bg-[#292620] dark:text-[#b8af9f]">
+                        <span key={`${file.name}-${index}`} className="inline-flex max-w-full items-center gap-1 rounded-md bg-[color:var(--panel-selected,#ede8e0)] pl-2 pr-1 py-1 text-[10.5px] text-[color:var(--page-muted,#6f6657)] dark:bg-[#292620] dark:text-[#b8af9f]">
                           <span className="max-w-[180px] truncate">{file.name}</span>
-                          <span className="shrink-0 text-[9.5px] text-[#9e917b]">{formatBytes(file.size)}</span>
+                          <span className="shrink-0 text-[9.5px] text-[color:var(--page-faint,#9e917b)]">{formatBytes(file.size)}</span>
                           <button
                             type="button"
                             onClick={() => setCommentFiles((current) => current.filter((_, fileIndex) => fileIndex !== index))}
-                            className="rounded p-0.5 text-[#9e917b] transition-colors hover:text-[#98402F]"
+                            className="rounded p-0.5 text-[color:var(--page-faint,#9e917b)] transition-colors hover:text-[#98402F]"
                             aria-label={`移除 ${file.name}`}
                           >
                             <X className="h-3 w-3" />
                           </button>
                         </span>
                       ))}
-                      <span className="text-[10px] text-[#a39783]">最多 5 个，单个文件不超过 20 MB</span>
-                      {uploadingCommentFiles && (
-                        <span className="inline-flex items-center gap-1 text-[10.5px] text-[#9e917b]">
-                          <Loader2 className="h-3 w-3 animate-spin" /> 正在上传
-                        </span>
-                      )}
+                      <span className="text-[10px] text-[color:var(--page-faint,#a39783)]">最多 5 个，单个文件不超过 20 MB</span>
                     </div>
-                      </>
-                    ) : (
-                      <div className="rounded-md border border-dashed border-[#d3cec4] px-4 py-4 text-[12px] leading-6 text-[#8e836f] dark:border-[#39352d] dark:text-[#aea391]">
-                        正在连接…
-                      </div>
-                    )}
                   </div>
                 </section>
               </div>
 
               <aside className="space-y-4">
-                <div className="rounded-md border border-[#e9e4dd] bg-[#FFFFFF] p-4 dark:border-[#2c2923] dark:bg-[#23201b]">
-                  <h3 className="text-[11px] font-medium text-[#9e917b]">信息卡</h3>
+                <div className="rounded-md border border-[color:var(--panel-line,#e9e4dd)] bg-[#FFFFFF] p-4 dark:border-[#2c2923] dark:bg-[#23201b]">
+                  <h3 className="text-[11px] font-medium text-[color:var(--page-faint,#9e917b)]">信息卡</h3>
                   <dl className="mt-3 space-y-3">
                     {metadataEntries.map(([key, value]) => (
                       <div key={key}>
-                        <dt className="text-[11px] text-[#9e917b]">{META_LABELS[key]}</dt>
-                        <dd className="mt-0.5 break-words text-xs font-medium leading-5 text-[#4a453b] dark:text-[#dfdad0]">{value}</dd>
+                        <dt className="text-[11px] text-[color:var(--page-faint,#9e917b)]">{META_LABELS[key]}</dt>
+                        <dd className="mt-0.5 break-words text-xs font-medium leading-5 text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#dfdad0]">{value}</dd>
                       </div>
                     ))}
                     <div>
-                      <dt className="text-[11px] text-[#9e917b]">发布时间</dt>
-                      <dd className="mt-0.5 text-xs font-medium text-[#4a453b] dark:text-[#dfdad0]">{formatDate(item.created_at)}</dd>
+                      <dt className="text-[11px] text-[color:var(--page-faint,#9e917b)]">发布时间</dt>
+                      <dd className="mt-0.5 text-xs font-medium text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#dfdad0]">{formatDate(item.created_at)}</dd>
                     </div>
                   </dl>
                 </div>
 
                 <div className="flex gap-2">
-                  <Button variant="outline" className={cn('flex-1 gap-1.5 rounded-md', item.liked && 'border-[#d8d1c5] bg-[#F4E9E1] text-[#98402F] dark:border-[#443f36] dark:bg-[#2e2b25] dark:text-[#D99A87]')} onClick={() => handleReaction('like')} disabled={reacting}>
+                  <Button variant="outline" className={cn('flex-1 gap-1.5 rounded-md', item.liked && 'border-[color:var(--panel-line-strong,#d8d1c5)] bg-[#F4E9E1] text-[#98402F] dark:border-[#443f36] dark:bg-[#2e2b25] dark:text-[#D99A87]')} onClick={() => handleReaction('like')} disabled={reacting}>
                     <Heart className={cn('h-4 w-4', item.liked && 'fill-current')} /> {item.likes}
                   </Button>
-                  <Button variant="outline" className={cn('flex-1 gap-1.5 rounded-md', item.favorited && 'border-[#d2cdc3] bg-[#ede8e0] text-[#696153] dark:border-[#423c33] dark:bg-[#2c2923] dark:text-[#bbb3a4]')} onClick={() => handleReaction('favorite')} disabled={reacting}>
+                  <Button variant="outline" className={cn('flex-1 gap-1.5 rounded-md', item.favorited && 'border-[color:var(--panel-line-strong,#d2cdc3)] bg-[color:var(--panel-selected,#ede8e0)] text-[color:var(--page-muted,#696153)] dark:border-[#423c33] dark:bg-[#2c2923] dark:text-[#bbb3a4]')} onClick={() => handleReaction('favorite')} disabled={reacting}>
                     <Bookmark className={cn('h-4 w-4', item.favorited && 'fill-current')} /> {item.favorites}
                   </Button>
                 </div>
 
                 {item.can_manage && (
-                  <div className="space-y-2 rounded-md border border-[#e9e4dd] p-2 dark:border-[#2c2923]">
+                  <div className="space-y-2 rounded-md border border-[color:var(--panel-line,#e9e4dd)] p-2 dark:border-[#2c2923]">
                     <Button variant="ghost" className="w-full justify-start gap-2 rounded-md" onClick={() => onEdit(item)}>
                       <Edit3 className="h-4 w-4" /> 编辑内容
                     </Button>
@@ -749,7 +662,7 @@ export function HubDetailModal({
                 )}
 
                 {item.can_manage && (
-                  <p className="flex items-start gap-2 px-1 text-[11px] leading-5 text-[#9e917b] dark:text-[#928775]">
+                  <p className="flex items-start gap-2 px-1 text-[11px] leading-5 text-[color:var(--page-faint,#9e917b)] dark:text-[#928775]">
                     <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     你是发布者，能改内容，也能管附件。
                   </p>

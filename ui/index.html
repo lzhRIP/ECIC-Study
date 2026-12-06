@@ -9,6 +9,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f5f3ee" />
     <meta name="color-scheme" content="light dark" />
+    <script>
+      (() => {
+        // Keep this first-paint logic in sync with src/lib/theme.ts.
+        let theme = 'paper';
+        try {
+          const saved = localStorage.getItem('theme');
+          if (saved === 'light' || saved === 'dark') theme = saved;
+          else if (saved === null && localStorage.getItem('darkMode') === 'true') theme = 'dark';
+        } catch {}
+        const root = document.documentElement;
+        root.classList.toggle('dark', theme === 'dark');
+        root.classList.toggle('theme-light', theme === 'light');
+        root.dataset.theme = theme;
+        root.style.colorScheme = theme === 'dark' ? 'dark' : 'light';
+        document.querySelector('meta[name="theme-color"]').content =
+          { paper: '#f5f3ee', light: '#fcfcfc', dark: '#141310' }[theme];
+      })();
+    </script>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />

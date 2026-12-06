@@ -45,15 +45,15 @@ export function AnimatedTabs<K extends string>({
             className={cn(
               'relative flex shrink-0 snap-start items-center gap-1.5 rounded-md px-2.5 py-2 text-[12px] transition-colors duration-150',
               active
-                ? 'font-medium text-[#1d1b17] dark:text-[#f0ece6]'
-                : 'text-[#867b69] hover:bg-[#f2eee8] hover:text-[#2b2721] dark:text-[#ada28f] dark:hover:bg-[#221f1b] dark:hover:text-[#e9e5de]',
+                ? 'font-medium text-[color:var(--page-ink,#1d1b17)] dark:text-[#f0ece6]'
+                : 'text-[color:var(--page-faint,#867b69)] hover:bg-[color:var(--panel-soft,#f2eee8)] hover:text-[color:var(--page-ink,#2b2721)] dark:text-[#ada28f] dark:hover:bg-[#221f1b] dark:hover:text-[#e9e5de]',
               itemClassName,
             )}
           >
             {item.icon}
             {item.label}
             {typeof item.count === 'number' && (
-              <span className={cn('tabular-nums text-[10px]', active ? 'text-[#9e917b]' : 'text-[#ada28f]')}>
+              <span className={cn('tabular-nums text-[10px]', active ? 'text-[color:var(--page-faint,#9e917b)]' : 'text-[color:var(--page-faint,#ada28f)]')}>
                 {item.count}
               </span>
             )}

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Plus } from 'lucide-react';
 import type { CustomBook, VocabBook } from './types';
 import { getCachedWordBooks, loadWordBooks } from './book-loader';
-import { getBookProgress, getCustomBooks } from './store';
+import { getBookProgress, getCustomBooks, getMultiUnitDisplay } from './store';
 import { usePageShow } from './use-page-show';
 import { useToast } from '@/components/ui/toast-context';
 import { EmptyState, PageHead, Panel, VocabNav } from './components';
@@ -27,7 +27,7 @@ export function VocabBooksPage() {
         setLoading(false);
         toast({ title: '词书加载失败', description: '请刷新页面重试。', variant: 'error' });
       });
-  });
+  }, true);
 
   return (
     <div className="vocab-page">
@@ -60,9 +60,7 @@ export function VocabBooksPage() {
           {books.map((book) => {
             const style = getBookStyle(book);
             const progress = getBookProgress(book);
-            const selected = localStorage.getItem('multiUnitDisplay_' + book.id)
-              ? String(localStorage.getItem('multiUnitDisplay_' + book.id))
-              : '';
+            const selected = getMultiUnitDisplay(book.id);
             return (
               <button
                 key={book.id}

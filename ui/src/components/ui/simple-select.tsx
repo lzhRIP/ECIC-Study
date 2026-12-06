@@ -34,7 +34,7 @@ export function SimpleSelect({
       <SelectTrigger aria-label={ariaLabel} className={cn('h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none transition-colors focus:border-[#b5ab9b] focus:ring-1 focus:ring-[#a39783]', className)}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent className="border-[#dbd4c9] bg-[#FFFFFF] text-[#3b362e] dark:border-[#39352d] dark:bg-[#1d1b17] dark:text-[#dfdad0]">
+      <SelectContent className="border-[color:var(--panel-line,#dbd4c9)] bg-[#FFFFFF] text-[#3b362e] dark:border-[#39352d] dark:bg-[#1d1b17] dark:text-[#dfdad0]">
         {placeholder && <SelectItem value={EMPTY}>{placeholder}</SelectItem>}
         {options.map((option) => (
           <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>

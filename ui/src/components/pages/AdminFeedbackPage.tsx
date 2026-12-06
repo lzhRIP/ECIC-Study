@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import axios from 'axios';
 import { Archive, CheckCheck, Loader2, MessageSquareQuote, RotateCcw, Trash2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -14,6 +13,7 @@ import {
   type FeedbackNote,
   type FeedbackStatus,
 } from '@/services/feedbackApi';
+import { getErrorMessage, isForbiddenError } from '@/services/httpError';
 
 const FILTERS: Array<{ key: FeedbackStatus | 'all'; label: string }> = [
   { key: 'all', label: '全部' },
@@ -21,12 +21,6 @@ const FILTERS: Array<{ key: FeedbackStatus | 'all'; label: string }> = [
   { key: 'read', label: '已读' },
   { key: 'archived', label: '已归档' },
 ];
-
-function apiError(error: unknown, fallback: string) {
-  if (!axios.isAxiosError(error)) return fallback;
-  const data = error.response?.data as { msg?: string } | undefined;
-  return data?.msg || fallback;
-}
 
 export function AdminFeedbackPage() {
   const { toast } = useToast();
@@ -50,10 +44,10 @@ export function AdminFeedbackPage() {
       } : response);
       setForbidden(false);
     } catch (loadError) {
-      if (axios.isAxiosError(loadError) && loadError.response?.status === 403) {
+      if (isForbiddenError(loadError)) {
         setForbidden(true);
       } else {
-        setError(apiError(loadError, '意见没有加载出来，请稍后重试。'));
+        setError(getErrorMessage(loadError, '意见没有加载出来，请稍后重试。'));
       }
     } finally {
       setLoading(false);
@@ -87,7 +81,7 @@ export function AdminFeedbackPage() {
       });
       toast({ title: next === 'archived' ? '已归档' : next === 'read' ? '已标为已读' : '已放回未读' });
     } catch (updateError) {
-      toast({ title: '没有更新成功', description: apiError(updateError, '请稍后重试。'), variant: 'error' });
+      toast({ title: '没有更新成功', description: getErrorMessage(updateError, '请稍后重试。'), variant: 'error' });
     } finally {
       setBusyReceipt(null);
     }
@@ -114,7 +108,7 @@ export function AdminFeedbackPage() {
       });
       toast({ title: '意见已删除' });
     } catch (removeError) {
-      toast({ title: '没有删除成功', description: apiError(removeError, '请稍后重试。'), variant: 'error' });
+      toast({ title: '没有删除成功', description: getErrorMessage(removeError, '请稍后重试。'), variant: 'error' });
     } finally {
       setBusyReceipt(null);
     }
@@ -124,8 +118,8 @@ export function AdminFeedbackPage() {
     return (
       <div className="mx-auto w-full max-w-[820px] pb-16">
         <PageHeader title="意见共享箱" />
-        <div className="mt-6 rounded-xl border border-[#E8E3DA] px-5 py-12 text-center dark:border-[#2C2A25]">
-          <p className="text-[13px] text-[#6E675B] dark:text-[#A9A193]">这个页面只对管理员开放。</p>
+        <div className="mt-6 rounded-xl border border-[color:var(--panel-line,#E8E3DA)] px-5 py-12 text-center dark:border-[#2C2A25]">
+          <p className="text-[13px] text-[color:var(--page-muted,#6E675B)] dark:text-[#A9A193]">这个页面只对管理员开放。</p>
           <Button variant="outline" size="sm" className="mt-4" onClick={() => window.history.back()}>返回上一页</Button>
         </div>
       </div>
@@ -137,14 +131,14 @@ export function AdminFeedbackPage() {
       <PageHeader
         title="意见共享箱"
         actions={(
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E4DED4] px-3 text-[10.5px] text-[#8B8579] dark:border-[#332F27] dark:text-[#A9A193]">
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[color:var(--panel-line,#E4DED4)] px-3 text-[10.5px] text-[color:var(--page-faint,#8B8579)] dark:border-[#332F27] dark:text-[#A9A193]">
             <MessageSquareQuote className="h-3.5 w-3.5" />
             共 {data?.counts.total ?? 0} 条
           </span>
         )}
       />
 
-      <div className="mt-4 flex flex-wrap items-center gap-1 border-b border-[#E8E3DA] pb-2 dark:border-[#2C2A25]">
+      <div className="mt-4 flex flex-wrap items-center gap-1 border-b border-[color:var(--panel-line,#E8E3DA)] pb-2 dark:border-[#2C2A25]">
         {FILTERS.map((filter) => {
           const count = filter.key === 'all' ? data?.counts.total : data?.counts[filter.key];
           return (
@@ -156,12 +150,12 @@ export function AdminFeedbackPage() {
               className={cn(
                 'rounded-md px-2.5 py-1.5 text-[11.5px] transition-colors',
                 status === filter.key
-                  ? 'bg-[#EFEAE1] font-medium text-[#1C1B18] dark:bg-[#26231D] dark:text-[#F3EDE3]'
-                  : 'text-[#8B8579] hover:bg-[#F3EFE7] dark:text-[#A9A193] dark:hover:bg-[#242119]',
+                  ? 'bg-[color:var(--panel-selected,#EFEAE1)] font-medium text-[color:var(--page-ink,#1C1B18)] dark:bg-[#26231D] dark:text-[#F3EDE3]'
+                  : 'text-[color:var(--page-faint,#8B8579)] hover:bg-[color:var(--panel-soft,#F3EFE7)] dark:text-[#A9A193] dark:hover:bg-[#242119]',
               )}
             >
               {filter.label}
-              <span className="ml-1.5 text-[10px] tabular-nums text-[#A39C8F]">{count ?? '—'}</span>
+              <span className="ml-1.5 text-[10px] tabular-nums text-[color:var(--page-faint,#A39C8F)]">{count ?? '—'}</span>
             </button>
           );
         })}
@@ -174,17 +168,17 @@ export function AdminFeedbackPage() {
           ))}
         </div>
       ) : error ? (
-        <div className="mt-4 rounded-xl border border-[#E8E3DA] px-5 py-10 text-center dark:border-[#2C2A25]">
-          <p className="text-[12.5px] text-[#6E675B] dark:text-[#A9A193]">{error}</p>
+        <div className="mt-4 rounded-xl border border-[color:var(--panel-line,#E8E3DA)] px-5 py-10 text-center dark:border-[#2C2A25]">
+          <p className="text-[12.5px] text-[color:var(--page-muted,#6E675B)] dark:text-[#A9A193]">{error}</p>
           <Button variant="outline" size="sm" className="mt-3" onClick={() => void load(1, false)}>重新加载</Button>
         </div>
       ) : !data?.notes.length ? (
-        <div className="mt-4 rounded-xl border border-dashed border-[#DCD3C4] px-5 py-14 text-center dark:border-[#3A352C]">
-          <MessageSquareQuote className="mx-auto h-6 w-6 text-[#B0A695]" />
-          <p className="mt-3 text-[13px] text-[#2A2722] dark:text-[#EDE6DA]">
+        <div className="mt-4 rounded-xl border border-dashed border-[color:var(--panel-line-strong,#DCD3C4)] px-5 py-14 text-center dark:border-[#3A352C]">
+          <MessageSquareQuote className="mx-auto h-6 w-6 text-[color:var(--page-faint,#B0A695)]" />
+          <p className="mt-3 text-[13px] text-[color:var(--page-ink,#2A2722)] dark:text-[#EDE6DA]">
             {status === 'new' ? '没有未读意见。' : '这里还没有意见。'}
           </p>
-          <p className="mt-1 text-[11px] text-[#8B8579]">同学提交后会匿名出现在这里。</p>
+          <p className="mt-1 text-[11px] text-[color:var(--page-faint,#8B8579)]">同学提交后会匿名出现在这里。</p>
         </div>
       ) : (
         <div className="mt-4 space-y-2.5">
@@ -194,17 +188,17 @@ export function AdminFeedbackPage() {
               className={cn(
                 'rounded-xl border bg-white/65 p-4 transition-colors dark:bg-[#1B1915]/50',
                 note.status === 'new'
-                  ? 'border-[#E2D6C6] dark:border-[#3A352C]'
-                  : 'border-[#EDE7DD] dark:border-[#2C2A25]',
+                  ? 'border-[color:var(--panel-line-strong,#E2D6C6)] dark:border-[#3A352C]'
+                  : 'border-[color:var(--panel-line,#EDE7DD)] dark:border-[#2C2A25]',
               )}
             >
               <div className="flex flex-wrap items-center gap-2">
                 {note.status === 'new' && (
                   <span className="h-1.5 w-1.5 rounded-full bg-[#B4552D]" aria-label="未读" />
                 )}
-                <span className="text-[10px] tabular-nums text-[#A39C8F]">{note.date}</span>
+                <span className="text-[10px] tabular-nums text-[color:var(--page-faint,#A39C8F)]">{note.date}</span>
               </div>
-              <p className="mt-2.5 whitespace-pre-line text-[12.5px] leading-7 text-[#3B362E] dark:text-[#E4DACB]">
+              <p className="mt-2.5 whitespace-pre-line text-[12.5px] leading-7 text-[color:var(--page-ink-secondary,#3B362E)] dark:text-[#E4DACB]">
                 {note.content}
               </p>
               <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5">
@@ -236,7 +230,7 @@ export function AdminFeedbackPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-7 gap-1 px-2 text-[10.5px] text-[#8B8579]"
+                    className="h-7 gap-1 px-2 text-[10.5px] text-[color:var(--page-faint,#8B8579)]"
                     disabled={busyReceipt === note.receipt}
                     onClick={() => void changeStatus(note, 'new')}
                   >

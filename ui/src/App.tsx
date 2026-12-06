@@ -6,9 +6,9 @@ import { SiteHeader } from '@/components/layout/SiteHeader';
 import { CommandPalette } from '@/components/layout/CommandPalette';
 import { AccountGateProvider } from '@/components/layout/AccountGate';
 import { ToastProvider } from '@/components/ui/toast';
-import { AuthProvider } from '@/contexts/AuthContext';
+import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { AdminRoute } from '@/components/ProtectedRoute';
-import { getItem, setItem } from './utils/localStorage';
+import { applyTheme, persistTheme, readTheme, type ThemeId } from './lib/theme';
 import { NotLoggedInPage } from './components/pages/NotLoggedInPage';
 import { HomePage } from '@/components/pages/HomePage';
 import { ProfilePage } from '@/components/pages/ProfilePage';
@@ -16,7 +16,7 @@ import { SettingsPage } from '@/components/pages/SettingsPage';
 import { ForumPage } from '@/components/pages/ForumPage';
 import { HubModulePage } from '@/components/hub/HubModulePage';
 import { readReduceMotion, REDUCE_MOTION_EVENT } from './lib/motion';
-import { prefetchHubLists } from './lib/hubListCache';
+import { hubCollection } from './lib/hubCollectionClient';
 
 const AdminPage = lazy(() => import('@/components/pages/AdminPage').then((module) => ({ default: module.AdminPage })));
 const TimelinePage = lazy(() => import('@/components/pages/TimelinePage').then((module) => ({ default: module.TimelinePage })));
@@ -35,14 +35,14 @@ const VocabSettingsPage = lazy(() => import('@/features/vocab/VocabSettingsPage'
 function RouteFallback() {
   return (
     <div className="space-y-6 pb-20" aria-busy="true" aria-label="正在载入页面">
-      <div className="border-b border-[#e7e3db] pb-6 dark:border-[#2d2a24]">
+      <div className="border-b border-[color:var(--panel-line,#e7e3db)] pb-6 dark:border-[#2d2a24]">
         <div className="shimmer h-2.5 w-20 rounded" />
         <div className="shimmer mt-4 h-8 w-56 rounded" />
         <div className="shimmer mt-4 h-3 w-full max-w-[420px] rounded" />
       </div>
       <div className="grid gap-x-8 md:grid-cols-2">
         {Array.from({ length: 4 }).map((_, index) => (
-          <div key={index} className="border-t border-[#e7e3db] py-5 dark:border-[#2d2a24]">
+          <div key={index} className="border-t border-[color:var(--panel-line,#e7e3db)] py-5 dark:border-[#2d2a24]">
             <div className="shimmer h-2.5 w-16 rounded" />
             <div className="shimmer mt-3 h-4 w-4/5 rounded" />
             <div className="shimmer mt-3 h-2.5 w-full rounded" />
@@ -55,19 +55,18 @@ function RouteFallback() {
 }
 
 function AppContent() {
-  const [darkMode, setDarkMode] = useState<boolean>(() => Boolean(getItem('darkMode') ?? false));
+  const [theme, setTheme] = useState<ThemeId>(() => readTheme());
   const [searchOpen, setSearchOpen] = useState(false);
+  const { status, user } = useAuth();
   const location = useLocation();
   const progressRef = useRef<HTMLDivElement | null>(null);
 
   const currentPage = location.pathname.slice(1) || 'home';
 
   useEffect(() => {
-    const root = window.document.documentElement;
-    if (darkMode) root.classList.add('dark');
-    else root.classList.remove('dark');
-    setItem('darkMode', darkMode);
-  }, [darkMode]);
+    applyTheme(theme);
+    persistTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -79,12 +78,12 @@ function AppContent() {
 
   // 首页空闲时把四个板块的第一页先取回来，点「资料库」就不用等请求
   useEffect(() => {
-    if (location.pathname !== '/') return;
+    if (location.pathname !== '/' || status === 'loading') return;
     const timer = window.setTimeout(() => {
-      void prefetchHubLists();
+      void hubCollection.prefetch();
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [location.pathname]);
+  }, [location.pathname, status, user?.id, user?.role]);
 
   // 懒加载页面的 chunk 提前取回来，否则点进去先闪一屏骨架、再突然换成内容。
   // 只预取日常会点到的两个，管理端的包留给管理员自己触发。
@@ -118,7 +117,7 @@ function AppContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FCFAF5] text-[#1d1b17] dark:bg-[#141310] dark:text-[#f0ece6]">
+    <div className="min-h-screen bg-[var(--page-canvas,#FCFAF5)] text-[#1d1b17] dark:bg-[#141310] dark:text-[#f0ece6]">
       <a
         href="#main-content"
         className="fixed left-3 top-3 z-[100] -translate-y-16 rounded-md bg-[#1d1b17] px-3 py-2 text-[12px] text-white transition-transform focus:translate-y-0 dark:bg-[#f0ece6] dark:text-[#1d1b17]"
@@ -156,7 +155,7 @@ function AppContent() {
               <Route path="/vocab/profile" element={<VocabProfilePage />} />
               <Route path="/vocab/settings" element={<VocabSettingsPage />} />
               <Route path="/profile" element={<ProfilePage />} />
-              <Route path="/settings" element={<SettingsPage darkMode={darkMode} toggleDarkMode={() => setDarkMode((value) => !value)} />} />
+              <Route path="/settings" element={<SettingsPage theme={theme} onThemeChange={setTheme} />} />
               <Route path="/admin" element={<AdminRoute><AdminPage /></AdminRoute>} />
               <Route path="/admin/feedback" element={<AdminRoute><AdminFeedbackPage /></AdminRoute>} />
               <Route path="/login" element={<NotLoggedInPage />} />

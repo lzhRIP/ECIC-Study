@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { StudyHistoryDay } from './types';
-import { getStats, getStudyHistory } from './store';
-import { getCheckinRecords, monthKey } from './checkin';
+import { getCheckinRecords, getStats, getStudyHistory } from './store';
+import { monthKey } from './checkin';
 import { usePageShow } from './use-page-show';
 import { EmptyState, PageHead, Panel, Stat, VocabNav } from './components';
 
@@ -21,7 +21,7 @@ export function VocabCalendarPage() {
     setHistory(getStudyHistory());
   };
 
-  usePageShow(reload);
+  usePageShow(reload, true);
 
   const records = getCheckinRecords();
   const checkedDays = records[monthKey(new Date(year, month - 1, 1))] || [];

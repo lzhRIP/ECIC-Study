@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Info, Play } from 'lucide-react';
-import type { SelectionState, VocabBook, VocabWord } from './types';
+import type { VocabBook, VocabWord } from './types';
 import { getCachedWordBooks, loadWordBooks } from './book-loader';
-import { getBookProgress, markWordKnown } from './store';
-import { getMasteredSet } from './word-status';
-import { safeGet, safeSet } from './storage';
+import { getBookProgress, getBookSelection, getMasteredSet, markWordKnown, saveBookSelection, subscribeVocab } from './store';
 import { usePageShow } from './use-page-show';
 import { useToast } from '@/components/ui/toast-context';
 import { EmptyState, InlineNote, Modal, PageHead, Panel, Spinner, VocabNav } from './components';
@@ -23,6 +21,7 @@ export function VocabBookPage() {
   const [selectedWords, setSelectedWords] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<{ word: VocabWord; unitIndex: number; wordIndex: number } | null>(null);
   const [, setRevision] = useState(0);
+  useEffect(() => subscribeVocab(() => setRevision((value) => value + 1)), []);
 
   usePageShow(() => {
     loadWordBooks()
@@ -35,7 +34,7 @@ export function VocabBookPage() {
 
   useEffect(() => {
     if (!book) return;
-    const saved = safeGet<SelectionState>('bookSelection_' + book.id, { selectedChapters: [], selectedWords: {} });
+    const saved = getBookSelection(book.id);
     const hasSaved = saved.selectedChapters.length > 0 || Object.keys(saved.selectedWords || {}).length > 0;
     if (hasSaved) {
       setSelectedUnits(saved.selectedChapters.map(Number));
@@ -111,14 +110,7 @@ export function VocabBookPage() {
     .filter(Boolean);
 
   const persistSelection = (units: number[], wordsMap: Record<string, boolean>, studyWords: VocabWord[], unitIndex: number, unitName: string, displayName?: string) => {
-    safeSet('bookSelection_' + book.id, { selectedChapters: units, selectedWords: wordsMap });
-    safeSet('studyWords_' + book.id, studyWords);
-    safeSet('currentBook', book.title);
-    safeSet('currentBookId', book.id);
-    safeSet('current_book_id', book.id);
-    safeSet('currentUnitIdx', unitIndex);
-    safeSet('currentUnitName', unitName);
-    safeSet('multiUnitDisplay_' + book.id, displayName ?? unitNames.join(' · '));
+    saveBookSelection(book, { selectedChapters: units, selectedWords: wordsMap }, studyWords, unitIndex, unitName, displayName ?? unitNames.join(' · '));
   };
 
   const studySelection = () => {
@@ -273,7 +265,6 @@ export function VocabBookPage() {
               className="vocab-btn vocab-btn-primary"
               onClick={() => {
                 markWordKnown(detail.word);
-                setRevision((value) => value + 1);
                 toast({ title: '已标记掌握', description: '这个词不会再进入学习流程。', variant: 'success' });
               }}
             >

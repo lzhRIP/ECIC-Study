@@ -49,6 +49,48 @@
     --radius: 0.75rem;
   }
 
+  html.theme-light {
+    --canvas: #fcfcfc;
+    --surface: #ffffff;
+    --surface-2: #f6f6f5;
+    --surface-3: #eeeeed;
+    --ink: #1c1c1c;
+    --ink-2: #373737;
+    --ink-3: #535353;
+    --faint: #6b6b6b;
+    --line: #ececea;
+    --line-strong: #d7d7d5;
+    --accent-soft: #f4e7df;
+    --page-canvas: var(--canvas);
+    --page-ink: var(--ink);
+    --page-ink-secondary: var(--ink-2);
+    --page-muted: var(--ink-3);
+    --page-faint: var(--faint);
+    --panel-line: var(--line);
+    --panel-line-strong: var(--line-strong);
+    --panel-line-hover: #b5b5b3;
+    --panel-soft: var(--surface-2);
+    --panel-selected: var(--surface-3);
+
+    --background: 0 0% 99%;
+    --foreground: 0 0% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 0 0% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 0 0% 11%;
+    --primary: 0 0% 11%;
+    --primary-foreground: 0 0% 99%;
+    --secondary: 60 5% 96%;
+    --secondary-foreground: 0 0% 22%;
+    --muted: 60 5% 94%;
+    --muted-foreground: 0 0% 33%;
+    --accent: 18 60% 44%;
+    --accent-foreground: 0 0% 100%;
+    --border: 60 5% 92%;
+    --input: 60 3% 84%;
+    --ring: var(--accent);
+  }
+
   .dark {
     --canvas: #141310;
     --surface: #1b1a16;

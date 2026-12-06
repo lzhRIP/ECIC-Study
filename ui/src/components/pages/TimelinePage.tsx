@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import axios from 'axios';
 import {
   CalendarDays,
   Check,
@@ -34,6 +33,7 @@ import {
   type ScheduleViewer,
   type WeekSchedule,
 } from '@/services/scheduleApi';
+import { getErrorMessage } from '@/services/httpError';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -58,12 +58,6 @@ function dateKey(value: Date) {
 function parseDateKey(value: string) {
   const [year, month, day] = value.split('-').map(Number);
   return new Date(year, (month || 1) - 1, day || 1);
-}
-
-function apiError(error: unknown, fallback: string) {
-  if (!axios.isAxiosError(error)) return fallback;
-  const data = error.response?.data as { msg?: string } | undefined;
-  return data?.msg || fallback;
 }
 
 function monthRange() {
@@ -106,7 +100,7 @@ export function TimelinePage() {
       const response = await getScheduleEvents({ start: RANGE.start, end: RANGE.end });
       setData(response);
     } catch (loadError) {
-      setError(apiError(loadError, '没有加载出来，请稍后重试。'));
+      setError(getErrorMessage(loadError, '没有加载出来，请稍后重试。'));
     } finally {
       setLoading(false);
     }
@@ -128,7 +122,7 @@ export function TimelinePage() {
       const response = await getWeekSchedule(previewGrade);
       setWeek(response);
     } catch (loadError) {
-      toast({ title: '课程表没有加载出来', description: apiError(loadError, '请稍后重试。'), variant: 'error' });
+      toast({ title: '课程表没有加载出来', description: getErrorMessage(loadError, '请稍后重试。'), variant: 'error' });
     } finally {
       setWeekLoading(false);
     }
@@ -177,7 +171,7 @@ export function TimelinePage() {
       setConfirmDelete(null);
       toast({ title: '已删除' });
     } catch (deleteError) {
-      toast({ title: '没有删除成功', description: apiError(deleteError, '请稍后重试。'), variant: 'error' });
+      toast({ title: '没有删除成功', description: getErrorMessage(deleteError, '请稍后重试。'), variant: 'error' });
     } finally {
       setDeletingUid(null);
     }
@@ -205,7 +199,7 @@ export function TimelinePage() {
           <>
             <Link
               to="/profile#grade"
-              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E0D8CB] px-3 text-[11px] text-[#6E675B] transition-colors hover:border-[#C9BFB0] hover:text-[#2A2722] dark:border-[#3A352C] dark:text-[#A9A193] dark:hover:border-[#5C554A] dark:hover:text-[#EDE6DA]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[color:var(--panel-line-strong,#E0D8CB)] px-3 text-[11px] text-[color:var(--page-muted,#6E675B)] transition-colors hover:border-[color:var(--panel-line-hover,#C9BFB0)] hover:text-[color:var(--page-ink,#2A2722)] dark:border-[#3A352C] dark:text-[#A9A193] dark:hover:border-[#5C554A] dark:hover:text-[#EDE6DA]"
             >
               <GraduationCap className="h-3.5 w-3.5" />
               {viewer?.grade_label || '选择年级'}
@@ -218,7 +212,7 @@ export function TimelinePage() {
         )}
       />
 
-      <div className="mt-4 border-b border-[#E8E3DA] pb-1 dark:border-[#2C2A25]">
+      <div className="mt-4 border-b border-[color:var(--panel-line,#E8E3DA)] pb-1 dark:border-[#2C2A25]">
         <AnimatedTabs
           items={[
             { key: 'timeline', label: '时间轴' },
@@ -248,14 +242,14 @@ export function TimelinePage() {
               ))}
             </div>
           ) : error ? (
-            <div className="rounded-xl border border-[#E8E3DA] bg-white/60 px-5 py-10 text-center dark:border-[#2C2A25] dark:bg-[#1B1915]/45">
-              <p className="text-[12.5px] text-[#6E675B] dark:text-[#A9A193]">{error}</p>
+            <div className="rounded-xl border border-[color:var(--panel-line,#E8E3DA)] bg-white/60 px-5 py-10 text-center dark:border-[#2C2A25] dark:bg-[#1B1915]/45">
+              <p className="text-[12.5px] text-[color:var(--page-muted,#6E675B)] dark:text-[#A9A193]">{error}</p>
               <Button variant="outline" size="sm" className="mt-3" onClick={() => void load()}>重新加载</Button>
             </div>
           ) : totalVisible === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#DCD3C4] px-5 py-14 text-center dark:border-[#3A352C]">
-              <CalendarDays className="mx-auto h-6 w-6 text-[#B0A695]" />
-              <p className="mt-3 text-[13px] text-[#6E675B] dark:text-[#A9A193]">还没有安排。</p>
+            <div className="rounded-xl border border-dashed border-[color:var(--panel-line-strong,#DCD3C4)] px-5 py-14 text-center dark:border-[#3A352C]">
+              <CalendarDays className="mx-auto h-6 w-6 text-[color:var(--page-faint,#B0A695)]" />
+              <p className="mt-3 text-[13px] text-[color:var(--page-muted,#6E675B)] dark:text-[#A9A193]">还没有安排。</p>
               <Button variant="outline" size="sm" className="mt-4 gap-1.5" onClick={openCreate}>
                 <Plus className="h-3.5 w-3.5" />添加
               </Button>
@@ -267,16 +261,16 @@ export function TimelinePage() {
                 if (!events.length) {
                   return (
                     <div key={month.key} className="flex items-center gap-3 py-2">
-                      <h2 className="text-[10.5px] leading-none text-[#B6AE9F] dark:text-[#6B6558]">{month.label}</h2>
-                      <span className="h-px flex-1 bg-[#F0ECE4] dark:bg-[#26231D]" />
+                      <h2 className="text-[10.5px] leading-none text-[color:var(--page-faint,#B6AE9F)] dark:text-[#6B6558]">{month.label}</h2>
+                      <span className="h-px flex-1 bg-[color:var(--panel-soft,#F0ECE4)] dark:bg-[#26231D]" />
                     </div>
                   );
                 }
                 return (
                   <section key={month.key} className="relative">
-                    <div className="sticky top-[59px] z-10 -mx-1 flex items-baseline justify-between gap-3 bg-[#FAF9F6]/95 px-1 py-2.5 backdrop-blur-sm dark:bg-[#141310]/95">
-                      <h2 className="display-serif text-[19px] leading-none text-[#1C1B18] dark:text-[#F3EDE3]">{month.label}</h2>
-                      <span className="text-[10.5px] tabular-nums text-[#A39C8F]">{events.length} 项</span>
+                    <div className="sticky top-[59px] z-10 -mx-1 flex items-baseline justify-between gap-3 bg-[color:color-mix(in_srgb,var(--page-canvas,#FAF9F6)_95%,transparent)] px-1 py-2.5 backdrop-blur-sm dark:bg-[#141310]/95">
+                      <h2 className="display-serif text-[19px] leading-none text-[color:var(--page-ink,#1C1B18)] dark:text-[#F3EDE3]">{month.label}</h2>
+                      <span className="text-[10.5px] tabular-nums text-[color:var(--page-faint,#A39C8F)]">{events.length} 项</span>
                     </div>
                     <div className="mt-1">
                       {events.map((event) => (
@@ -290,7 +284,7 @@ export function TimelinePage() {
                         />
                       ))}
                     </div>
-                    <div className="h-px bg-[#EFEAE2] dark:bg-[#26231D]" />
+                    <div className="h-px bg-[color:var(--panel-selected,#EFEAE2)] dark:bg-[#26231D]" />
                   </section>
                 );
               })}
@@ -350,17 +344,17 @@ function TimelineRow({
   return (
     <div className="group grid grid-cols-[52px_1fr] gap-3 sm:grid-cols-[72px_1fr] sm:gap-5">
       <div className="pt-4 text-right">
-        <span className="block text-[16px] font-semibold leading-none tabular-nums text-[#2A2722] dark:text-[#EDE6DA]">{dayLabel}</span>
-        <span className="mt-1 block text-[10px] text-[#A39C8F]">{WEEKDAYS[start.getDay()]}</span>
+        <span className="block text-[16px] font-semibold leading-none tabular-nums text-[color:var(--page-ink,#2A2722)] dark:text-[#EDE6DA]">{dayLabel}</span>
+        <span className="mt-1 block text-[10px] text-[color:var(--page-faint,#A39C8F)]">{WEEKDAYS[start.getDay()]}</span>
       </div>
 
-      <div className="relative border-l border-[#DED6C8] pb-3 pl-4 dark:border-[#3A352C] sm:pl-5">
-        <span className="absolute -left-[4px] top-[22px] h-2 w-2 rounded-full bg-[#B4552D] ring-4 ring-[#FAF9F6] dark:ring-[#141310]" />
-        <article className="rounded-lg border border-[#E8E3DA] bg-white/65 px-3.5 py-3 transition-colors duration-150 hover:border-[#D8CFC0] hover:bg-white dark:border-[#2C2A25] dark:bg-[#1B1915]/50 dark:hover:border-[#403B32] dark:hover:bg-[#1B1915]">
+      <div className="relative border-l border-[color:var(--panel-line-strong,#DED6C8)] pb-3 pl-4 dark:border-[#3A352C] sm:pl-5">
+        <span className="absolute -left-[4px] top-[22px] h-2 w-2 rounded-full bg-[#B4552D] ring-4 ring-[color:var(--page-canvas,#FAF9F6)] dark:ring-[#141310]" />
+        <article className="rounded-lg border border-[color:var(--panel-line,#E8E3DA)] bg-white/65 px-3.5 py-3 transition-colors duration-150 hover:border-[color:var(--panel-line-strong,#D8CFC0)] hover:bg-white dark:border-[#2C2A25] dark:bg-[#1B1915]/50 dark:hover:border-[#403B32] dark:hover:bg-[#1B1915]">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h3 className="text-[13px] font-medium leading-5 text-[#2A2722] dark:text-[#EDE6DA]">{event.title}</h3>
-              <p className="mt-1 text-[10px] text-[#A39C8F]">
+              <h3 className="text-[13px] font-medium leading-5 text-[color:var(--page-ink,#2A2722)] dark:text-[#EDE6DA]">{event.title}</h3>
+              <p className="mt-1 text-[10px] text-[color:var(--page-faint,#A39C8F)]">
                 {scopeText}
                 {end && ` · 至 ${end.getMonth() + 1}/${end.getDate()}`}
               </p>
@@ -372,7 +366,7 @@ function TimelineRow({
                   type="button"
                   onClick={onEdit}
                   aria-label={`编辑 ${event.title}`}
-                  className="grid h-7 w-7 place-items-center rounded-md text-[#8B8579] transition-colors hover:bg-[#F4F0E8] hover:text-[#3B362E] dark:hover:bg-[#26231D] dark:hover:text-[#EDE6DA]"
+                  className="grid h-7 w-7 place-items-center rounded-md text-[color:var(--page-faint,#8B8579)] transition-colors hover:bg-[color:var(--panel-soft,#F4F0E8)] hover:text-[color:var(--page-ink-secondary,#3B362E)] dark:hover:bg-[#26231D] dark:hover:text-[#EDE6DA]"
                 >
                   <Pencil className="h-3.5 w-3.5" />
                 </button>
@@ -385,7 +379,7 @@ function TimelineRow({
                     'grid h-7 place-items-center rounded-md px-1.5 text-[10px] transition-colors',
                     confirming
                       ? 'bg-[#F5E2DB] text-[#8F3222] dark:bg-[#2E1B17] dark:text-[#E5A496]'
-                      : 'w-7 text-[#8B8579] hover:bg-[#F5E2DB] hover:text-[#8F3222] dark:hover:bg-[#2E1B17] dark:hover:text-[#E5A496]',
+                      : 'w-7 text-[color:var(--page-faint,#8B8579)] hover:bg-[#F5E2DB] hover:text-[#8F3222] dark:hover:bg-[#2E1B17] dark:hover:text-[#E5A496]',
                   )}
                 >
                   {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : confirming ? '确认' : <Trash2 className="h-3.5 w-3.5" />}
@@ -426,7 +420,7 @@ function WeekView({
   return (
     <div className="mt-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-[14px] font-medium text-[#1C1B18] dark:text-[#F3EDE3]">
+        <h2 className="text-[14px] font-medium text-[color:var(--page-ink,#1C1B18)] dark:text-[#F3EDE3]">
           {week?.grade_label ? `${week.grade_label}课程表` : '课程表'}
         </h2>
         {canPreview ? (
@@ -439,8 +433,8 @@ function WeekView({
                 className={cn(
                   'rounded-full px-2.5 py-1 text-[10.5px] transition-colors',
                   activeGrade === option.key
-                    ? 'bg-[#1C1B18] text-white dark:bg-[#F3EDE3] dark:text-[#1C1B18]'
-                    : 'text-[#8B8579] hover:bg-[#F1EDE5] dark:text-[#A9A193] dark:hover:bg-[#242119]',
+                    ? 'bg-[color:var(--page-ink,#1C1B18)] text-white dark:bg-[#F3EDE3] dark:text-[#1C1B18]'
+                    : 'text-[color:var(--page-faint,#8B8579)] hover:bg-[color:var(--panel-soft,#F1EDE5)] dark:text-[#A9A193] dark:hover:bg-[#242119]',
                 )}
               >
                 {option.label}
@@ -448,7 +442,7 @@ function WeekView({
             ))}
           </div>
         ) : (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E4DED4] px-2.5 py-1 text-[10px] text-[#8B8579] dark:border-[#332F27] dark:text-[#A9A193]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[color:var(--panel-line,#E4DED4)] px-2.5 py-1 text-[10px] text-[color:var(--page-faint,#8B8579)] dark:border-[#332F27] dark:text-[#A9A193]">
             <Settings2 className="h-3 w-3" />
             年级在个人资料里修改
           </span>
@@ -462,9 +456,9 @@ function WeekView({
           ))}
         </div>
       ) : !week?.has_schedule ? (
-        <div className="mt-4 rounded-xl border border-dashed border-[#DCD3C4] px-5 py-12 text-center dark:border-[#3A352C]">
-          <GraduationCap className="mx-auto h-6 w-6 text-[#B0A695]" />
-          <p className="mt-3 text-[13px] text-[#6E675B] dark:text-[#A9A193]">
+        <div className="mt-4 rounded-xl border border-dashed border-[color:var(--panel-line-strong,#DCD3C4)] px-5 py-12 text-center dark:border-[#3A352C]">
+          <GraduationCap className="mx-auto h-6 w-6 text-[color:var(--page-faint,#B0A695)]" />
+          <p className="mt-3 text-[13px] text-[color:var(--page-muted,#6E675B)] dark:text-[#A9A193]">
             {viewer?.grade
               ? '这个年级还没有课表。'
               : canPreview
@@ -478,18 +472,18 @@ function WeekView({
           )}
         </div>
       ) : (
-        <div className="hub-scrollbar mt-4 overflow-x-auto rounded-xl border border-[#E8E3DA] dark:border-[#2C2A25]">
+        <div className="hub-scrollbar mt-4 overflow-x-auto rounded-xl border border-[color:var(--panel-line,#E8E3DA)] dark:border-[#2C2A25]">
           <table className="w-full min-w-[660px] border-collapse text-left">
             <thead>
-              <tr className="border-b border-[#E8E3DA] bg-[#F5F1EA]/70 dark:border-[#2C2A25] dark:bg-[#1B1915]">
-                <th scope="col" className="w-[92px] px-3 py-2.5 text-[10px] font-medium text-[#8B8579]">节次</th>
+              <tr className="border-b border-[color:var(--panel-line,#E8E3DA)] bg-[color:color-mix(in_srgb,var(--panel-soft,#F5F1EA)_70%,transparent)] dark:border-[#2C2A25] dark:bg-[#1B1915]">
+                <th scope="col" className="w-[92px] px-3 py-2.5 text-[10px] font-medium text-[color:var(--page-faint,#8B8579)]">节次</th>
                 {week.days.map((day) => (
                   <th
                     key={day.key}
                     scope="col"
                     className={cn(
                       'px-3 py-2.5 text-[10px] font-medium',
-                      todayKey === day.key ? 'text-[#B4552D] dark:text-[#E08A6F]' : 'text-[#8B8579]',
+                      todayKey === day.key ? 'text-[#B4552D] dark:text-[#E08A6F]' : 'text-[color:var(--page-faint,#8B8579)]',
                     )}
                   >
                     {day.label}
@@ -499,10 +493,10 @@ function WeekView({
             </thead>
             <tbody>
               {week.periods.map((period, index) => (
-                <tr key={`${period.start}-${index}`} className="border-b border-[#F0ECE4] last:border-0 dark:border-[#26231D]">
+                <tr key={`${period.start}-${index}`} className="border-b border-[color:var(--panel-line,#F0ECE4)] last:border-0 dark:border-[#26231D]">
                   <th scope="row" className="px-3 py-2.5 align-top">
-                    <span className="block text-[10.5px] font-medium tabular-nums text-[#3B362E] dark:text-[#E4DACB]">{period.start}</span>
-                    <span className="block text-[9.5px] tabular-nums text-[#A39C8F]">{period.end}</span>
+                    <span className="block text-[10.5px] font-medium tabular-nums text-[color:var(--page-ink-secondary,#3B362E)] dark:text-[#E4DACB]">{period.start}</span>
+                    <span className="block text-[9.5px] tabular-nums text-[color:var(--page-faint,#A39C8F)]">{period.end}</span>
                   </th>
                   {week.days.map((day) => {
                     const course = period[day.key];
@@ -512,8 +506,8 @@ function WeekView({
                         key={day.key}
                         className={cn(
                           'px-3 py-2.5 align-top text-[11px] leading-5',
-                          todayKey === day.key && 'bg-[#FBF3EC]/60 dark:bg-[#241E18]/70',
-                          empty ? 'text-[#C3BBAD]' : 'text-[#3B362E] dark:text-[#E4DACB]',
+                          todayKey === day.key && 'bg-[color:color-mix(in_srgb,var(--panel-soft,#FBF3EC)_60%,transparent)] dark:bg-[#241E18]/70',
+                          empty ? 'text-[color:var(--page-faint,#C3BBAD)]' : 'text-[color:var(--page-ink-secondary,#3B362E)] dark:text-[#E4DACB]',
                         )}
                       >
                         {empty ? '—' : course}
@@ -607,7 +601,7 @@ function EventEditor({
         : await createScheduleEvent(payload);
       onSaved(saved, !editing);
     } catch (saveError) {
-      toast({ title: '没有保存成功', description: apiError(saveError, '请稍后重试。'), variant: 'error' });
+      toast({ title: '没有保存成功', description: getErrorMessage(saveError, '请稍后重试。'), variant: 'error' });
     } finally {
       setSaving(false);
     }
@@ -615,15 +609,15 @@ function EventEditor({
 
   return (
     <Modal open={open} onClose={onClose} className="max-w-[480px]" label={editing ? '编辑' : '添加'}>
-      <div className="border-b border-[#EFEAE2] px-5 py-4 pr-14 dark:border-[#2C2A25]">
-        <h2 className="display-serif text-[22px] leading-tight text-[#1C1B18] dark:text-[#F3EDE3]">
+      <div className="border-b border-[color:var(--panel-line,#EFEAE2)] px-5 py-4 pr-14 dark:border-[#2C2A25]">
+        <h2 className="display-serif text-[22px] leading-tight text-[color:var(--page-ink,#1C1B18)] dark:text-[#F3EDE3]">
           {editing ? '编辑' : '添加'}
         </h2>
       </div>
 
       <div className="max-h-[68vh] overflow-y-auto px-5 py-4">
         <label className="block">
-          <span className="mb-1.5 block text-[11px] text-[#7A7164]">标题</span>
+          <span className="mb-1.5 block text-[11px] text-[color:var(--page-muted,#7A7164)]">标题</span>
           <Input
             value={form.title}
             onChange={(event) => update('title', event.target.value)}
@@ -633,7 +627,7 @@ function EventEditor({
         </label>
 
         <label className="mt-4 block">
-          <span className="mb-1.5 block text-[11px] text-[#7A7164]">日期</span>
+          <span className="mb-1.5 block text-[11px] text-[color:var(--page-muted,#7A7164)]">日期</span>
           <Input
             type="date"
             value={form.start_date}
@@ -643,7 +637,7 @@ function EventEditor({
         </label>
 
         <div className="mt-4">
-          <span className="mb-1.5 block text-[11px] text-[#7A7164]">谁能看到</span>
+          <span className="mb-1.5 block text-[11px] text-[color:var(--page-muted,#7A7164)]">谁能看到</span>
           <div className="flex flex-wrap gap-1.5">
             {SCOPE_ORDER.filter((key) => availableScopes.includes(key)).map((key) => (
               <button
@@ -655,7 +649,7 @@ function EventEditor({
                   'rounded-full border px-2.5 py-1 text-[11px] transition-colors',
                   form.scope === key
                     ? 'border-[#B4552D] bg-[#F4E9E3] text-[#9A4524] dark:border-[#8F4A2E] dark:bg-[#2C2119] dark:text-[#E08A6F]'
-                    : 'border-[#E0D8CB] text-[#6E675B] hover:border-[#C9BFB0] dark:border-[#3A352C] dark:text-[#A9A193] dark:hover:border-[#5C554A]',
+                    : 'border-[color:var(--panel-line-strong,#E0D8CB)] text-[color:var(--page-muted,#6E675B)] hover:border-[color:var(--panel-line-hover,#C9BFB0)] dark:border-[#3A352C] dark:text-[#A9A193] dark:hover:border-[#5C554A]',
                 )}
               >
                 {scopes?.[key] ?? SCOPE_FALLBACK[key]}
@@ -677,7 +671,7 @@ function EventEditor({
 
         {form.scope === 'grade' && (
           <div className="mt-4">
-            <span className="mb-1.5 block text-[11px] text-[#7A7164]">年级</span>
+            <span className="mb-1.5 block text-[11px] text-[color:var(--page-muted,#7A7164)]">年级</span>
             <div className="flex flex-wrap gap-1.5">
               {GRADE_ORDER.map((key) => (
                 <button
@@ -689,7 +683,7 @@ function EventEditor({
                     'rounded-full border px-2.5 py-1 text-[11px] transition-colors',
                     form.grade === key
                       ? 'border-[#4F6B5D] bg-[#E9F0EA] text-[#3C5A4A] dark:border-[#4F6B5D] dark:bg-[#1B2620] dark:text-[#9CC0AA]'
-                      : 'border-[#E0D8CB] text-[#6E675B] hover:border-[#C9BFB0] dark:border-[#3A352C] dark:text-[#A9A193] dark:hover:border-[#5C554A]',
+                      : 'border-[color:var(--panel-line-strong,#E0D8CB)] text-[color:var(--page-muted,#6E675B)] hover:border-[color:var(--panel-line-hover,#C9BFB0)] dark:border-[#3A352C] dark:text-[#A9A193] dark:hover:border-[#5C554A]',
                   )}
                 >
                   {grades?.[key] ?? GRADE_FALLBACK[key]}
@@ -700,7 +694,7 @@ function EventEditor({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t border-[#EFEAE2] px-5 py-3.5 dark:border-[#2C2A25]">
+      <div className="flex items-center justify-end gap-2 border-t border-[color:var(--panel-line,#EFEAE2)] px-5 py-3.5 dark:border-[#2C2A25]">
         <Button variant="ghost" size="sm" onClick={onClose} disabled={saving}>取消</Button>
         <Button size="sm" className="gap-1.5" onClick={() => void handleSubmit()} disabled={saving}>
           {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}

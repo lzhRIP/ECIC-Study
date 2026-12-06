@@ -27,6 +27,20 @@
   padding-bottom: 30px;
 }
 
+.theme-light .vocab-page,
+.theme-light .vocab-study-page {
+  --v-ink: var(--ink);
+  --v-ink-soft: var(--ink-3);
+  --v-muted: var(--faint);
+  --v-line: var(--line);
+  --v-line-strong: var(--line-strong);
+  --v-paper: var(--canvas);
+  --v-surface: var(--surface);
+  --v-soft: var(--surface-2);
+  --v-soft-2: var(--surface-3);
+  --v-accent-soft: var(--accent-soft);
+}
+
 .dark .vocab-page,
 .dark .vocab-study-page {
   --v-ink: #ece8e2;

@@ -115,7 +115,7 @@ export function Modal({ open, onClose, children, className, showClose = true, la
           tabIndex={-1}
           data-visible={visible}
           className={cn(
-            'modal-panel relative w-full max-w-3xl overflow-hidden rounded-xl border border-[#dbd4c9] bg-[#FFFFFF] shadow-paper outline-none dark:border-[#322e28] dark:bg-[#1d1b17]',
+            'modal-panel relative w-full max-w-3xl overflow-hidden rounded-xl border border-[color:var(--panel-line,#dbd4c9)] bg-[#FFFFFF] shadow-paper outline-none dark:border-[#322e28] dark:bg-[#1d1b17]',
             className,
           )}
         >
@@ -124,7 +124,7 @@ export function Modal({ open, onClose, children, className, showClose = true, la
               type="button"
               aria-label="关闭"
               onClick={onClose}
-              className="absolute right-3 top-3 z-20 grid h-8 w-8 place-items-center rounded-lg border border-transparent text-[#8e836f] transition-colors duration-150 hover:border-[#d3cec4] hover:bg-[#eeeae3] hover:text-[#3b362e] dark:text-[#928775] dark:hover:border-[#39352d] dark:hover:bg-[#23201b] dark:hover:text-[#e9e5de]"
+              className="absolute right-3 top-3 z-20 grid h-8 w-8 place-items-center rounded-lg border border-transparent text-[#8e836f] transition-colors duration-150 hover:border-[#d3cec4] hover:bg-[var(--panel-soft,#eeeae3)] hover:text-[#3b362e] dark:text-[#928775] dark:hover:border-[#39352d] dark:hover:bg-[#23201b] dark:hover:text-[#e9e5de]"
             >
               <X className="h-4 w-4" />
             </button>

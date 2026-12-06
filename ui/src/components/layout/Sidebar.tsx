@@ -62,12 +62,12 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'relative z-40 flex h-full shrink-0 flex-col border-r border-[#e5e0d8] bg-[#f7f6f4] text-[#1a1814] transition-[width,transform] duration-500 ease-silk dark:border-[#2a2721] dark:bg-[#1a1815] dark:text-[#e9e5de]',
+        'relative z-40 flex h-full shrink-0 flex-col border-r border-[color:var(--panel-line,#e5e0d8)] bg-[var(--panel-soft,#f7f6f4)] text-[#1a1814] transition-[width,transform] duration-500 ease-silk dark:border-[#2a2721] dark:bg-[#1a1815] dark:text-[#e9e5de]',
         isMobile ? 'fixed inset-y-0 left-0 z-50 w-[268px]' : collapsed ? 'w-[64px]' : 'w-[240px]',
         isMobile && (mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'),
       )}
     >
-      <div className={cn('flex h-[72px] shrink-0 items-center border-b border-[#e1dbd1] dark:border-[#2a2721]', collapsed ? 'justify-center px-3' : 'justify-between px-5')}>
+      <div className={cn('flex h-[72px] shrink-0 items-center border-b border-[color:var(--panel-line,#e1dbd1)] dark:border-[#2a2721]', collapsed ? 'justify-center px-3' : 'justify-between px-5')}>
         {collapsed ? (
           <button
             type="button"
@@ -91,7 +91,7 @@ export function Sidebar({
               <Button
                 variant="ghost"
                 size="icon"
-                className="h-8 w-8 shrink-0 rounded-md text-[#8e836f] hover:bg-[#ede8e0] hover:text-[#3e3931] dark:text-[#928775] dark:hover:bg-[#25221d] dark:hover:text-[#e9e5de]"
+                className="h-8 w-8 shrink-0 rounded-md text-[#8e836f] hover:bg-[var(--panel-soft,#ede8e0)] hover:text-[#3e3931] dark:text-[#928775] dark:hover:bg-[#25221d] dark:hover:text-[#e9e5de]"
                 onClick={toggleSidebar}
                 aria-label="收起侧栏"
               >
@@ -128,7 +128,7 @@ export function Sidebar({
         <Button
           variant="ghost"
           size="icon"
-          className="mx-auto mb-4 h-8 w-8 rounded-md text-[#8e836f] hover:bg-[#ede8e0] hover:text-[#3e3931] dark:text-[#928775] dark:hover:bg-[#25221d] dark:hover:text-[#e9e5de]"
+          className="mx-auto mb-4 h-8 w-8 rounded-md text-[#8e836f] hover:bg-[var(--panel-soft,#ede8e0)] hover:text-[#3e3931] dark:text-[#928775] dark:hover:bg-[#25221d] dark:hover:text-[#e9e5de]"
           onClick={toggleSidebar}
           aria-label="展开侧栏"
         >
@@ -136,7 +136,7 @@ export function Sidebar({
         </Button>
       )}
 
-      <div className="border-t border-[#e1dbd1] dark:border-[#2a2721]">
+      <div className="border-t border-[color:var(--panel-line,#e1dbd1)] dark:border-[#2a2721]">
         <UserDropdown collapsed={collapsed} showText={showText} changePage={changePage} />
       </div>
     </aside>
@@ -161,8 +161,8 @@ function SidebarItem({ icon: Icon, text, collapsed, showText, onClick, active }:
         'group relative flex w-full items-center rounded-md py-2.5 text-left transition-colors duration-300 ease-silk',
         collapsed ? 'justify-center px-0' : 'px-3',
         active
-          ? 'bg-[#eae6e0] text-[#2b2822] dark:bg-[#26231e] dark:text-[#edebe6]'
-          : 'text-[#6f6657] hover:bg-[#eeeae3] hover:text-[#2b2822] dark:text-[#aea391] dark:hover:bg-[#23201b] dark:hover:text-[#e9e5de]',
+          ? 'bg-[var(--panel-soft,#eae6e0)] text-[#2b2822] dark:bg-[#26231e] dark:text-[#edebe6]'
+          : 'text-[#6f6657] hover:bg-[var(--panel-soft,#eeeae3)] hover:text-[#2b2822] dark:text-[#aea391] dark:hover:bg-[#23201b] dark:hover:text-[#e9e5de]',
       )}
       title={collapsed ? text : undefined}
       aria-current={active ? 'page' : undefined}

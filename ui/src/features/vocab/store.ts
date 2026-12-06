@@ -4,35 +4,17 @@ import type {
   CustomBook,
   FlowSettings,
   PracticeItem,
+  SelectionState,
   StudyHistory,
   StudyHistoryDay,
   VocabBook,
   VocabWord,
   WrongWord,
-} from './types';
-import { formatDateKey, safeGet, safeRemove, safeSet } from './storage';
-import { calcCheckinStats, getCheckinRecords, getMaxStreak } from './checkin';
-import {
-  collectBookWordTexts,
-  exclusiveWordTexts,
-  getMasteredSet,
-  getKnownSet,
-  markKnown,
-  markLearned,
-  removeKnown,
-  removeLearned,
-} from './word-status';
-
-const listeners = new Set<() => void>();
-
-export function subscribeVocab(listener: () => void) {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-export function bumpVocab() {
-  listeners.forEach((listener) => listener());
-}
+} from './types.ts';
+import { createVocabStorage, formatDateKey, vocabKeys as keys, vocabPrefixes as prefixes } from './storage.ts';
+import type { VocabKey, VocabStorageChange } from './storage.ts';
+import { calcCheckinStats, getMilestoneMessage, isCheckedInToday, monthKey } from './checkin.ts';
+import { collectBookWordTexts, exclusiveWordTexts, normalizeWordStatus } from './word-status.ts';
 
 export function getAllBookWords(book: VocabBook | CustomBook): VocabWord[] {
   const seen = new Set<string>();
@@ -51,113 +33,6 @@ export function getAllBookWords(book: VocabBook | CustomBook): VocabWord[] {
   return words;
 }
 
-export function getBookProgress(book: VocabBook | CustomBook): BookProgress {
-  const totalSet = collectBookWordTexts(book);
-  const mastered = getMasteredSet();
-  const validWordSet = new Set(Array.from(mastered).filter((word) => totalSet.has(word)));
-  const totalWords = totalSet.size;
-  return {
-    progress: totalWords ? Math.round((validWordSet.size / totalWords) * 100) : 0,
-    learnedCount: validWordSet.size,
-    totalWords,
-    validWordSet,
-  };
-}
-
-export function getBookProgressById(bookId: number | string, books: VocabBook[], customBooks?: CustomBook[]): BookProgress {
-  const numeric = Number(bookId);
-  const book = books.find((item) => item.id === numeric);
-  if (book) return getBookProgress(book);
-  const custom = (customBooks || []).find((item) => item.id === String(bookId));
-  if (custom) return getBookProgress(custom);
-  return { progress: 0, learnedCount: 0, totalWords: 0, validWordSet: new Set<string>() };
-}
-
-export function addTotalLearned(count: number) {
-  const current = safeGet<number>('total_learned_count', 0);
-  safeSet('total_learned_count', (Number(current) || 0) + count);
-  bumpVocab();
-}
-
-export function getTotalLearned(): number {
-  const count = Number(safeGet<number>('total_learned_count', 0)) || 0;
-  if (count > 0) return count;
-  const mastered = getMasteredSet();
-  if (mastered.size > 0) {
-    safeSet('total_learned_count', mastered.size);
-    return mastered.size;
-  }
-  return 0;
-}
-
-export function getFlowSettings(): FlowSettings {
-  const saved = safeGet<Partial<FlowSettings>>('studyFlowSettings', {});
-  return {
-    flow1: saved.flow1 !== false,
-    flow2: saved.flow2 !== false,
-    flow3: saved.flow3 !== false,
-    fillMode: saved.fillMode === 1 ? 1 : 2,
-  };
-}
-
-export function saveFlowSettings(settings: Partial<FlowSettings>) {
-  safeSet('studyFlowSettings', { ...getFlowSettings(), ...settings });
-  bumpVocab();
-}
-
-export function getCustomBooks(): CustomBook[] {
-  const value = safeGet<CustomBook[]>('customBooks', []);
-  return Array.isArray(value) ? value : [];
-}
-
-export function saveCustomBooks(books: CustomBook[]) {
-  safeSet('customBooks', books);
-  bumpVocab();
-}
-
-export function getWrongWords(): WrongWord[] {
-  const value = safeGet<WrongWord[]>('wrong_words', []);
-  return Array.isArray(value) ? value : [];
-}
-
-export function saveWrongWords(words: WrongWord[]) {
-  safeSet('wrong_words', words);
-  bumpVocab();
-}
-
-export function recordWrongWord(word: WrongWord, type: 'meaning' | 'context') {
-  const list = getWrongWords();
-  const existing = list.find((item) => item.word === word.word && (item.type || 'meaning') === type);
-  if (existing) {
-    existing.wrongCount = (existing.wrongCount || 1) + 1;
-    existing.wrongTimestamp = Date.now();
-    existing.wrongDate = new Date().toLocaleDateString();
-    if (word.sentence) existing.sentence = word.sentence;
-    if (word.options) existing.options = word.options;
-    if (word.correctOption !== undefined) existing.correctOption = word.correctOption;
-    if (word.selectedOption !== undefined) existing.selectedOption = word.selectedOption;
-    if (word.wrongOption) existing.wrongOption = word.wrongOption;
-  } else {
-    list.push({
-      ...word,
-      type,
-      wrongDate: new Date().toLocaleDateString(),
-      wrongTimestamp: Date.now(),
-      wrongCount: 1,
-    });
-  }
-  saveWrongWords(list);
-}
-
-export function getStudyHistory(): StudyHistory {
-  const value = safeGet<StudyHistory>('study_history', {});
-  return value && typeof value === 'object' ? value : {};
-}
-
-export function saveStudyHistory(history: StudyHistory) {
-  safeSet('study_history', history);
-}
-
 function ensureDay(history: StudyHistory, dateKey: string): StudyHistoryDay {
   if (!history[dateKey]) history[dateKey] = { learnedWords: [], practiceItems: [] };
   if (!Array.isArray(history[dateKey].learnedWords)) history[dateKey].learnedWords = [];
@@ -165,10 +40,7 @@ function ensureDay(history: StudyHistory, dateKey: string): StudyHistoryDay {
   return history[dateKey];
 }
 
-export function recordLearnedWord(word: VocabWord) {
-  if (!word || !word.word) return;
-  const history = getStudyHistory();
-  const day = ensureDay(history, formatDateKey(new Date()));
+function addToHistory(day: StudyHistoryDay, word: VocabWord) {
   if (!day.learnedWords.some((item) => item.word === word.word)) {
     day.learnedWords.push({
       word: word.word,
@@ -177,190 +49,376 @@ export function recordLearnedWord(word: VocabWord) {
       pos: word.pos || '',
       sentences: word.sentences || [],
     });
-    saveStudyHistory(history);
   }
 }
 
-export function recordPracticeItem(item: PracticeItem) {
-  const history = getStudyHistory();
-  const day = ensureDay(history, formatDateKey(new Date()));
-  const exists = day.practiceItems.some(
-    (entry) => entry.word === item.word && entry.sentence === item.sentence && entry.type === item.type,
-  );
-  if (!exists) {
-    day.practiceItems.push(item);
-    saveStudyHistory(history);
+function currentBookChanges(bookId: number | string, title: string, unitIndex: number, unitName: string): VocabStorageChange[] {
+  return [
+    [keys.currentBookTitle, title],
+    [keys.currentBookId, bookId],
+    [keys.legacyCurrentBookId, bookId],
+    [keys.currentUnitIndex, unitIndex],
+    [keys.currentUnitName, unitName],
+  ];
+}
+
+export function createVocabRepository(adapter?: Storage) {
+  const storage = createVocabStorage(adapter);
+  const { read, write } = storage;
+
+  function readArray<T>(key: VocabKey): T[] {
+    const value = read<T[]>(key, []);
+    return Array.isArray(value) ? value : [];
   }
-}
 
-export function markWordKnown(word: VocabWord) {
-  if (!word || !word.word) return false;
-  const isNew = markKnown(word.word);
-  recordLearnedWord(word);
-  if (isNew) addTotalLearned(1);
-  bumpVocab();
-  return isNew;
-}
+  function readMap<T>(key: VocabKey): Record<string, T> {
+    const value = read<Record<string, T>>(key, {});
+    return typeof value === 'object' && !Array.isArray(value) ? value : {};
+  }
 
-export function markWordsLearned(words: VocabWord[]) {
-  let added = 0;
-  words.forEach((word) => {
-    if (!word || !word.word) return;
-    if (markLearned(word.word)) added += 1;
-    recordLearnedWord(word);
-  });
-  if (added > 0) addTotalLearned(added);
-  bumpVocab();
-  return added;
-}
+  function getLegacyKnownKeys() {
+    return storage.keys().filter((key) => key.startsWith(prefixes.legacyCustomKnown)
+      && /^\d+$/.test(key.slice(prefixes.legacyCustomKnown.length)));
+  }
 
-export function getStats() {
-  const records = getCheckinRecords();
-  const checkin = calcCheckinStats(records);
-  const streak = getMaxStreak(records);
-  return {
-    totalLearned: getTotalLearned(),
-    totalCheckin: checkin.totalDays,
-    streakDays: streak.streakDays,
-    maxStreak: streak.maxStreak,
-    knownCount: getKnownSet().size,
-    wrongCount: getWrongWords().length,
-    records,
-  };
-}
-
-export function getProfile(): { nickname: string; avatar: string; phone: string; wechat: string } {
-  return {
-    nickname: safeGet<string>('user_nickname', '') || '',
-    avatar: safeGet<string>('user_avatar', '') || '',
-    phone: safeGet<string>('user_phone', '') || '',
-    wechat: safeGet<string>('user_wechat', '') || '',
-  };
-}
-
-export function saveProfile(patch: Partial<{ nickname: string; avatar: string; phone: string; wechat: string }>) {
-  if (patch.nickname !== undefined) safeSet('user_nickname', patch.nickname);
-  if (patch.avatar !== undefined) safeSet('user_avatar', patch.avatar);
-  if (patch.phone !== undefined) safeSet('user_phone', patch.phone);
-  if (patch.wechat !== undefined) safeSet('user_wechat', patch.wechat);
-  bumpVocab();
-}
-
-export function saveCelebration(celebration: Celebration) {
-  safeSet('checkin_celebration', celebration);
-}
-
-export function getUnitCompleted(): Record<string, Record<string, boolean>> {
-  return safeGet<Record<string, Record<string, boolean>>>('unitCompleted', {});
-}
-
-export function markUnitCompleted(bookId: number, unitIndex: number) {
-  const completed = getUnitCompleted();
-  if (!completed[bookId]) completed[bookId] = {};
-  completed[bookId][unitIndex] = true;
-  safeSet('unitCompleted', completed);
-}
-
-export function getUnitProgress(): Record<string, number> {
-  return safeGet<Record<string, number>>('unitProgress', {});
-}
-
-export function setUnitProgress(bookId: number, unitIndex: number, count: number) {
-  const progress = getUnitProgress();
-  progress[bookId + '_' + unitIndex] = count;
-  safeSet('unitProgress', progress);
-}
-
-export function readCurrentBookId(): string {
-  return String(safeGet<string>('currentBookId', '') || safeGet<string>('current_book_id', '') || '');
-}
-
-export function clearKnownWords(words: string[]) {
-  const removed = removeKnown(words);
-  bumpVocab();
-  return removed;
-}
-
-export function clearBookProgress(book: VocabBook | CustomBook, allBooks: Array<VocabBook | CustomBook>) {
-  if ('id' in book && typeof book.id === 'number') {
-    const numeric = book.id;
-    const completed = getUnitCompleted();
-    delete completed[numeric];
-    safeSet('unitCompleted', completed);
-    const progress = getUnitProgress();
-    Object.keys(progress).forEach((key) => {
-      if (key.startsWith(String(numeric) + '_')) delete progress[key];
+  function getKnownSet() {
+    const known = new Set(Object.keys(normalizeWordStatus(readMap<unknown>(keys.knownWords))));
+    getLegacyKnownKeys().forEach((key) => {
+      readArray<string>(key).forEach((word) => {
+        if (typeof word === 'string' && word) known.add(word);
+      });
     });
-    safeSet('unitProgress', progress);
-    if (typeof window !== 'undefined') {
-      Object.keys(localStorage).forEach((key) => {
-        if (key.startsWith('quizBreakpoint_' + numeric + '_')) safeRemove(key);
+    return known;
+  }
+
+  function getMasteredSet() {
+    const mastered = getKnownSet();
+    Object.keys(normalizeWordStatus(readMap<unknown>(keys.learnedWords))).forEach((word) => mastered.add(word));
+    return mastered;
+  }
+
+  function getBookProgress(book: VocabBook | CustomBook): BookProgress {
+    const totalSet = collectBookWordTexts(book);
+    const mastered = getMasteredSet();
+    const validWordSet = new Set(Array.from(mastered).filter((word) => totalSet.has(word)));
+    const totalWords = totalSet.size;
+    return {
+      progress: totalWords ? Math.round((validWordSet.size / totalWords) * 100) : 0,
+      learnedCount: validWordSet.size,
+      totalWords,
+      validWordSet,
+    };
+  }
+
+  function getTotalLearned(masteredCount: number) {
+    const count = Number(read(keys.totalLearned, 0));
+    return count > 0 ? count : masteredCount;
+  }
+
+  function getFlowSettings(): FlowSettings {
+    const saved = read<Partial<FlowSettings>>(keys.flowSettings, {});
+    return {
+      flow1: saved.flow1 !== false,
+      flow2: saved.flow2 !== false,
+      flow3: saved.flow3 !== false,
+      fillMode: saved.fillMode === 1 ? 1 : 2,
+    };
+  }
+
+  function saveFlowSettings(settings: Partial<FlowSettings>) {
+    write([[keys.flowSettings, { ...getFlowSettings(), ...settings }]]);
+  }
+
+  const getCustomBooks = () => readArray<CustomBook>(keys.customBooks);
+  const saveCustomBooks = (books: CustomBook[]) => write([[keys.customBooks, books]]);
+  const getCustomWords = () => readArray<VocabWord>(keys.customWords);
+  const saveCustomWords = (words: VocabWord[]) => write([[keys.customWords, words]]);
+  const getWrongWords = () => readArray<WrongWord>(keys.wrongWords);
+  const saveWrongWords = (words: WrongWord[]) => write([[keys.wrongWords, words]]);
+  const getStudyHistory = () => readMap<StudyHistoryDay>(keys.studyHistory);
+
+  function recordWrongWord(word: WrongWord, type: 'meaning' | 'context') {
+    const list = getWrongWords();
+    const existing = list.find((item) => item.word === word.word && (item.type || 'meaning') === type);
+    if (existing) {
+      existing.wrongCount = (existing.wrongCount || 1) + 1;
+      existing.wrongTimestamp = Date.now();
+      existing.wrongDate = new Date().toLocaleDateString();
+      if (word.sentence) existing.sentence = word.sentence;
+      if (word.options) existing.options = word.options;
+      if (word.correctOption !== undefined) existing.correctOption = word.correctOption;
+      if (word.selectedOption !== undefined) existing.selectedOption = word.selectedOption;
+      if (word.wrongOption) existing.wrongOption = word.wrongOption;
+    } else {
+      list.push({
+        ...word,
+        type,
+        wrongDate: new Date().toLocaleDateString(),
+        wrongTimestamp: Date.now(),
+        wrongCount: 1,
       });
     }
+    saveWrongWords(list);
   }
-  removeLearned(exclusiveWordTexts(book, allBooks));
-  bumpVocab();
-}
 
-const VOCAB_KEYS = [
-  'checkin_records',
-  'checkin_max_streak',
-  'checkin_celebration',
-  'known_words',
-  'word_learned',
-  'total_learned_count',
-  'customBooks',
-  'custom_words',
-  'studyFlowSettings',
-  'user_nickname',
-  'user_avatar',
-  'user_phone',
-  'user_wechat',
-  'current_book_id',
-  'currentBook',
-  'currentBookId',
-  'currentUnitIdx',
-  'currentUnitName',
-  'wrong_words',
-  'study_history',
-  'unitCompleted',
-  'unitProgress',
-];
-
-export function clearAllVocabData() {
-  if (typeof window === 'undefined') return;
-  const dynamicPrefixes = [
-    'studyWords_',
-    'bookSelection_',
-    'multiUnitDisplay_',
-    'selectedUnitIdx_',
-    'quizBreakpoint_',
-    'customKnownWords_',
-  ];
-  Object.keys(localStorage).forEach((key) => {
-    if (VOCAB_KEYS.includes(key) || dynamicPrefixes.some((prefix) => key.startsWith(prefix))) {
-      safeRemove(key);
+  function recordPracticeItem(item: PracticeItem) {
+    const history = getStudyHistory();
+    const day = ensureDay(history, formatDateKey(new Date()));
+    const exists = day.practiceItems.some(
+      (entry) => entry.word === item.word && entry.sentence === item.sentence && entry.type === item.type,
+    );
+    if (!exists) {
+      day.practiceItems.push(item);
+      write([[keys.studyHistory, history]]);
     }
-  });
-  bumpVocab();
-}
+  }
 
-export function getCurrentBookState() {
+  function markWordKnown(word: VocabWord) {
+    if (!word?.word) return false;
+    const known = normalizeWordStatus(readMap<unknown>(keys.knownWords));
+    const mastered = getMasteredSet();
+    const history = getStudyHistory();
+    addToHistory(ensureDay(history, formatDateKey(new Date())), word);
+    known[word.word] = true;
+    const changes: VocabStorageChange[] = [[keys.knownWords, known], [keys.studyHistory, history]];
+    if (!mastered.has(word.word)) changes.push([keys.totalLearned, getTotalLearned(mastered.size) + 1]);
+    return write(changes);
+  }
+
+  const getUnitCompleted = () => readMap<Record<string, boolean>>(keys.unitCompleted);
+  const getUnitProgress = () => readMap<number>(keys.unitProgress);
+
+  function recordCompletedSession(words: VocabWord[], book: VocabBook | CustomBook | null, unitIndex: number) {
+    const learned = normalizeWordStatus(readMap<unknown>(keys.learnedWords));
+    const mastered = getMasteredSet();
+    const previousCount = mastered.size;
+    const history = getStudyHistory();
+    const dateKey = formatDateKey(new Date());
+    const changes: VocabStorageChange[] = [];
+
+    let day: StudyHistoryDay | undefined;
+    for (const word of words) {
+      if (!word?.word) continue;
+      learned[word.word] = true;
+      mastered.add(word.word);
+      day ??= ensureDay(history, dateKey);
+      addToHistory(day, word);
+    }
+    if (day) changes.push([keys.learnedWords, learned], [keys.studyHistory, history]);
+    const added = mastered.size - previousCount;
+    if (added) changes.push([keys.totalLearned, getTotalLearned(previousCount) + added]);
+
+    if (book && 'chapters' in book) {
+      const chapter = book.chapters[unitIndex];
+      if (chapter) {
+        const masteredCount = chapter.words.filter((word) => mastered.has(word.word)).length;
+        const progress = getUnitProgress();
+        progress[book.id + '_' + unitIndex] = masteredCount;
+        changes.push([keys.unitProgress, progress]);
+        if (masteredCount >= chapter.words.length) {
+          const completed = getUnitCompleted();
+          completed[book.id] = { ...completed[book.id], [unitIndex]: true };
+          changes.push([keys.unitCompleted, completed]);
+        }
+      }
+    }
+    return write(changes);
+  }
+
+  const getCheckinRecords = () => readMap<number[]>(keys.checkinRecords);
+
+  function getStats() {
+    const records = getCheckinRecords();
+    const checkin = calcCheckinStats(records);
+    return {
+      totalLearned: getTotalLearned(getMasteredSet().size),
+      totalCheckin: checkin.totalDays,
+      streakDays: checkin.streakDays,
+      maxStreak: Math.max(Number(read(keys.maxStreak, 0)) || 0, checkin.streakDays),
+      knownCount: getKnownSet().size,
+      wrongCount: getWrongWords().length,
+      records,
+    };
+  }
+
+  function leaveCompletedSession(book: VocabBook | CustomBook | null, unitIndex: number, unitName: string) {
+    const changes = book ? currentBookChanges(book.id, book.title, unitIndex, unitName) : [];
+    const now = new Date();
+    const records = getCheckinRecords();
+    if (!isCheckedInToday(records, now)) {
+      const month = monthKey(now);
+      if (!Array.isArray(records[month])) records[month] = [];
+      records[month].push(now.getDate());
+      const stats = calcCheckinStats(records, now);
+      const celebration: Celebration = {
+        streakDays: stats.streakDays,
+        totalDays: stats.totalDays,
+        milestoneMsg: getMilestoneMessage(stats.streakDays),
+        timestamp: now.getTime(),
+      };
+      changes.push(
+        [keys.checkinRecords, records],
+        [keys.maxStreak, Math.max(Number(read(keys.maxStreak, 0)) || 0, stats.streakDays)],
+        [keys.celebration, celebration],
+      );
+    }
+    return write(changes);
+  }
+
+  function consumeCelebration(): Celebration | null {
+    const value = read<Celebration | null>(keys.celebration, null);
+    if (!value || !write([[keys.celebration, undefined]])) return null;
+    if (!value.timestamp || Date.now() - value.timestamp > 30 * 1000) return null;
+    return value;
+  }
+
+  function getProfile() {
+    return {
+      nickname: read<string>(keys.nickname, ''),
+      avatar: read<string>(keys.avatar, ''),
+      phone: read<string>(keys.phone, ''),
+      wechat: read<string>(keys.wechat, ''),
+    };
+  }
+
+  function saveProfile(patch: Partial<ReturnType<typeof getProfile>>) {
+    const changes: VocabStorageChange[] = [];
+    if (patch.nickname !== undefined) changes.push([keys.nickname, patch.nickname]);
+    if (patch.avatar !== undefined) changes.push([keys.avatar, patch.avatar]);
+    if (patch.phone !== undefined) changes.push([keys.phone, patch.phone]);
+    if (patch.wechat !== undefined) changes.push([keys.wechat, patch.wechat]);
+    write(changes);
+  }
+
+  function getCurrentBookState() {
+    return {
+      title: read<string>(keys.currentBookTitle, ''),
+      id: String(read<string>(keys.currentBookId, '') || read<string>(keys.legacyCurrentBookId, '') || ''),
+      unitIndex: Number(read(keys.currentUnitIndex, 0)) || 0,
+      unitName: read<string>(keys.currentUnitName, ''),
+    };
+  }
+
+  function setCurrentBookState(bookId: number | string, title: string, unitIndex: number, unitName: string) {
+    return write(currentBookChanges(bookId, title, unitIndex, unitName));
+  }
+
+  function getBookSelection(bookId: number): SelectionState {
+    return read<SelectionState>(`${prefixes.bookSelection}${bookId}`, { selectedChapters: [], selectedWords: {} });
+  }
+
+  function saveBookSelection(book: VocabBook, selection: SelectionState, words: VocabWord[], unitIndex: number, unitName: string, displayName: string) {
+    return write([
+      [`${prefixes.bookSelection}${book.id}`, selection],
+      [`${prefixes.studyWords}${book.id}`, words],
+      [`${prefixes.multiUnitDisplay}${book.id}`, displayName],
+      ...currentBookChanges(book.id, book.title, unitIndex, unitName),
+    ]);
+  }
+
+  function clearKnownWords(words: string[]) {
+    const known = getKnownSet();
+    let removed = 0;
+    for (const word of words) {
+      if (known.delete(word)) removed += 1;
+    }
+    if (!removed) return 0;
+    const knownWords = Object.fromEntries(Array.from(known, (word) => [word, true]));
+    const changes: VocabStorageChange[] = [[keys.knownWords, knownWords]];
+    getLegacyKnownKeys().forEach((key) => changes.push([key, undefined]));
+    return write(changes) ? removed : 0;
+  }
+
+  function clearBookProgress(book: VocabBook | CustomBook, allBooks: Array<VocabBook | CustomBook>) {
+    const learned = normalizeWordStatus(readMap<unknown>(keys.learnedWords));
+    exclusiveWordTexts(book, allBooks).forEach((word) => delete learned[word]);
+    const changes: VocabStorageChange[] = [[keys.learnedWords, learned]];
+
+    if (typeof book.id === 'number') {
+      const completed = getUnitCompleted();
+      delete completed[book.id];
+      const progress = getUnitProgress();
+      const unitPrefix = book.id + '_';
+      Object.keys(progress).forEach((key) => {
+        if (key.startsWith(unitPrefix)) delete progress[key];
+      });
+      changes.push([keys.unitCompleted, completed], [keys.unitProgress, progress]);
+      storage.keys().forEach((key) => {
+        if (key.startsWith(prefixes.legacyQuizBreakpoint + unitPrefix)) changes.push([key, undefined]);
+      });
+    }
+    write(changes);
+  }
+
   return {
-    title: safeGet<string>('currentBook', '') || '',
-    id: readCurrentBookId(),
-    unitIndex: Number(safeGet<number>('currentUnitIdx', 0)) || 0,
-    unitName: safeGet<string>('currentUnitName', '') || '',
+    subscribeVocab: storage.subscribe,
+    clearAllVocabData: storage.clear,
+    clearBookProgress,
+    clearKnownWords,
+    consumeCelebration,
+    getBookProgress,
+    getBookSelection,
+    getCheckinRecords,
+    getCurrentBookState,
+    getCustomBooks,
+    getCustomWords,
+    getFlowSettings,
+    getKnownSet,
+    getMasteredSet,
+    getMultiUnitDisplay: (bookId: number) => storage.readText(`${prefixes.multiUnitDisplay}${bookId}`),
+    getProfile,
+    getStats,
+    getStudyHistory,
+    getStudyWords: (bookId: number) => readArray<VocabWord>(`${prefixes.studyWords}${bookId}`),
+    getUnitCompleted,
+    getUnitProgress,
+    getWrongWords,
+    leaveCompletedSession,
+    markWordKnown,
+    recordCompletedSession,
+    recordPracticeItem,
+    recordWrongWord,
+    saveBookSelection,
+    saveCustomBooks,
+    saveCustomWords,
+    saveFlowSettings,
+    saveProfile,
+    saveWrongWords,
+    setCurrentBookState,
   };
 }
 
-export function setCurrentBookState(bookId: number | string, title: string, unitIndex: number, unitName: string) {
-  safeSet('currentBook', title);
-  safeSet('currentBookId', bookId);
-  safeSet('current_book_id', bookId);
-  safeSet('currentUnitIdx', unitIndex);
-  safeSet('currentUnitName', unitName);
-  bumpVocab();
-}
-
-export { getCheckinRecords };
+export const {
+  subscribeVocab,
+  clearAllVocabData,
+  clearBookProgress,
+  clearKnownWords,
+  consumeCelebration,
+  getBookProgress,
+  getBookSelection,
+  getCheckinRecords,
+  getCurrentBookState,
+  getCustomBooks,
+  getCustomWords,
+  getFlowSettings,
+  getKnownSet,
+  getMasteredSet,
+  getMultiUnitDisplay,
+  getProfile,
+  getStats,
+  getStudyHistory,
+  getStudyWords,
+  getWrongWords,
+  leaveCompletedSession,
+  markWordKnown,
+  recordCompletedSession,
+  recordPracticeItem,
+  recordWrongWord,
+  saveBookSelection,
+  saveCustomBooks,
+  saveCustomWords,
+  saveFlowSettings,
+  saveProfile,
+  saveWrongWords,
+  setCurrentBookState,
+} = createVocabRepository();

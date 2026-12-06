@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import axios from 'axios';
 import { Check, CheckCircle2, Loader2, Lock } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -8,6 +7,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast-context';
 import { submitFeedback } from '@/services/feedbackApi';
+import { getErrorMessage } from '@/services/httpError';
 
 const MAX_LENGTH = 2000;
 const MIN_LENGTH = 5;
@@ -32,12 +32,9 @@ export function FeedbackPage() {
       setContent('');
       setDone(true);
     } catch (error) {
-      const message = axios.isAxiosError(error)
-        ? (error.response?.data as { msg?: string } | undefined)?.msg
-        : '';
       toast({
         title: '没有提交成功',
-        description: message || '请稍后再试。',
+        description: getErrorMessage(error, '请稍后再试。'),
         variant: 'error',
       });
     } finally {
@@ -53,7 +50,7 @@ export function FeedbackPage() {
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-[#E9F0EA] text-[#3C5A4A] dark:bg-[#1B2620] dark:text-[#9CC0AA]">
             <CheckCircle2 className="h-6 w-6" />
           </span>
-          <p className="mt-4 text-[15px] font-medium text-[#1C1B18] dark:text-[#F3EDE3]">已提交</p>
+          <p className="mt-4 text-[15px] font-medium text-[color:var(--page-ink,#1C1B18)] dark:text-[#F3EDE3]">已提交</p>
           <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
             <Button size="sm" onClick={() => setDone(false)}>再写一条</Button>
             <Button variant="outline" size="sm" asChild>
@@ -83,7 +80,7 @@ export function FeedbackPage() {
         />
 
         <div className="mt-3 flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-[#8B8579] dark:text-[#A9A193]">
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-[color:var(--page-faint,#8B8579)] dark:text-[#A9A193]">
             <Lock className="h-3.5 w-3.5" />
             完全匿名
           </span>

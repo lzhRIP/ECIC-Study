@@ -9,14 +9,14 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-[var(--ink)] text-[var(--canvas)] shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:bg-[#332f28] dark:bg-[var(--ink)] dark:text-[#1b1814] dark:hover:bg-[#fff8ec]",
+        default: "bg-[var(--ink)] text-[var(--canvas)] shadow-[0_1px_0_rgba(255,255,255,0.08)_inset] hover:bg-[color:var(--page-ink-secondary,#332f28)] dark:bg-[var(--ink)] dark:text-[#1b1814] dark:hover:bg-[#fff8ec]",
         destructive:
           "bg-[#9b4632] text-[#fcf8f0] hover:bg-[#843a29]",
         outline:
-          "border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[#bdb4a6] hover:bg-[var(--surface-2)] dark:border-[#3a352c] dark:bg-transparent dark:text-[#e0d5c4] dark:hover:border-[#5c554a] dark:hover:bg-[#24201a]",
+          "border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-2)] hover:border-[color:var(--panel-line-hover,#bdb4a6)] hover:bg-[var(--surface-2)] dark:border-[#3a352c] dark:bg-transparent dark:text-[#e0d5c4] dark:hover:border-[#5c554a] dark:hover:bg-[#24201a]",
         secondary:
           "bg-[var(--surface-2)] text-[var(--ink-2)] hover:bg-[var(--surface-3)] dark:bg-[#2a261f] dark:text-[#eadfce] dark:hover:bg-[#332f27]",
-        ghost: "text-[var(--muted)] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] dark:text-[#aca293] dark:hover:bg-[#26221c] dark:hover:text-[#efe6d8]",
+        ghost: "text-[color:var(--page-muted,var(--muted))] hover:bg-[var(--surface-2)] hover:text-[var(--ink)] dark:text-[#aca293] dark:hover:bg-[#26221c] dark:hover:text-[#efe6d8]",
         link: "text-[var(--ink-2)] underline-offset-4 hover:underline dark:text-[#e4dacb]",
       },
       size: {

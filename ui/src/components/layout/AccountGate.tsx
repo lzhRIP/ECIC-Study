@@ -4,9 +4,15 @@ import { ArrowRight, UserRound } from 'lucide-react';
 
 import { Modal } from '@/components/ui/modal';
 import { useAuth } from '@/contexts/AuthContext';
+import { onGuestWriteRequired } from '@/services/api';
 
 const DISMISS_KEY = 'ecic-account-gate-dismissed';
-const OPEN_EVENT = 'ecic:open-account-gate';
+const GUEST_INTRO_EXCLUDED_PATHS = new Set(['/login', '/settings']);
+
+function canShowGuestIntro() {
+  const pathname = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+  return !GUEST_INTRO_EXCLUDED_PATHS.has(pathname);
+}
 
 interface AccountGateValue {
   /** 访客会先弹设置提示并返回 false；已设置 ID 的用户直接返回 true。 */
@@ -22,7 +28,7 @@ export function useAccountGate(): AccountGateValue {
 }
 
 export function AccountGateProvider({ children }: { children: React.ReactNode }) {
-  const { status, isGuest } = useAuth();
+  const { isGuest, canWrite } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const autoTried = useRef(false);
@@ -30,9 +36,9 @@ export function AccountGateProvider({ children }: { children: React.ReactNode })
   // 第一次进站、身份还是访客时，主动说明一次。关掉后不再打扰。
   useEffect(() => {
     if (autoTried.current) return;
-    if (status !== 'authenticated' || !isGuest) return;
+    if (!isGuest) return;
     autoTried.current = true;
-    if (window.location.pathname === '/login') return;
+    if (!canShowGuestIntro()) return;
     let dismissed = false;
     try {
       dismissed = window.localStorage.getItem(DISMISS_KEY) === '1';
@@ -40,16 +46,13 @@ export function AccountGateProvider({ children }: { children: React.ReactNode })
       dismissed = false;
     }
     if (dismissed) return;
-    const timer = window.setTimeout(() => setOpen(true), 900);
+    const timer = window.setTimeout(() => {
+      if (canShowGuestIntro()) setOpen(true);
+    }, 900);
     return () => window.clearTimeout(timer);
-  }, [status, isGuest]);
+  }, [isGuest]);
 
-  // 写操作被后端拦下时，各页面统一通过这个事件把弹窗叫出来。
-  useEffect(() => {
-    const handler = () => setOpen(true);
-    window.addEventListener(OPEN_EVENT, handler);
-    return () => window.removeEventListener(OPEN_EVENT, handler);
-  }, []);
+  useEffect(() => onGuestWriteRequired(() => setOpen(true)), []);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -64,10 +67,10 @@ export function AccountGateProvider({ children }: { children: React.ReactNode })
 
   const ensureAccount = useCallback(() => {
     // 已设置 ID 的正式账号直接放行；访客或会话没建起来的一律先提示
-    if (status === 'authenticated' && !isGuest) return true;
+    if (canWrite) return true;
     setOpen(true);
     return false;
-  }, [status, isGuest]);
+  }, [canWrite]);
 
   const goProfile = () => {
     close();

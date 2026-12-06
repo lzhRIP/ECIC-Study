@@ -55,7 +55,7 @@ export function HomePage() {
     <div className="pb-16">
       <section className="grid gap-10 lg:grid-cols-[1.02fr_0.98fr] lg:gap-14">
         <div className="flex flex-col justify-center">
-          <h1 className="text-[46px] font-semibold leading-[1.02] tracking-[-0.04em] text-[#1C1B18] sm:text-[72px] dark:text-[#F3EDE3]">
+          <h1 className="text-[46px] font-semibold leading-[1.02] tracking-[-0.04em] text-[color:var(--page-ink,#1C1B18)] sm:text-[72px] dark:text-[#F3EDE3]">
             ECIC <span className="text-[#B4552D] dark:text-[#E08A6F]">Space</span>
           </h1>
 
@@ -70,14 +70,14 @@ export function HomePage() {
             </Button>
           </div>
 
-          <p className="mt-7 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[#8B8579] dark:text-[#9A9386]">
+          <p className="mt-7 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-[color:var(--page-faint,#8B8579)] dark:text-[#9A9386]">
             {loading ? (
-              <span className="text-[#B5AEA1]">正在读取</span>
+              <span className="text-[color:var(--page-faint,#B5AEA1)]">正在读取</span>
             ) : failed ? (
-              <span className="text-[#B5AEA1]">统计读取失败</span>
+              <span className="text-[color:var(--page-faint,#B5AEA1)]">统计读取失败</span>
             ) : (
               <>
-                <span className="font-medium tabular-nums text-[#4A4439] dark:text-[#CFC6B6]">{total} 条内容</span>
+                <span className="font-medium tabular-nums text-[color:var(--page-ink-secondary,#4A4439)] dark:text-[#CFC6B6]">{total} 条内容</span>
                 <Dot />
                 <span className="tabular-nums">{stats?.likes ?? 0} 次点赞</span>
                 <Dot />
@@ -90,14 +90,14 @@ export function HomePage() {
         </div>
 
         <div className="paper-card flex flex-col p-4 sm:p-5">
-          <div className="flex items-start justify-between gap-3 border-b border-[#EFEAE2] pb-3 dark:border-[#2C2A25]">
+          <div className="flex items-start justify-between gap-3 border-b border-[color:var(--panel-line,#EFEAE2)] pb-3 dark:border-[#2C2A25]">
             <div>
-              <h2 className="text-[13px] font-medium text-[#1C1B18] dark:text-[#F3EDE3]">最近更新</h2>
+              <h2 className="text-[13px] font-medium text-[color:var(--page-ink,#1C1B18)] dark:text-[#F3EDE3]">最近更新</h2>
             </div>
             <button
               type="button"
               onClick={() => navigate('/library')}
-              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-[#8B8579] transition-colors duration-150 hover:bg-[#F4F0E8] hover:text-[#B4552D] dark:hover:bg-[#242119] dark:hover:text-[#E08A6F]"
+              className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 text-[11px] text-[color:var(--page-faint,#8B8579)] transition-colors duration-150 hover:bg-[color:var(--panel-soft,#F4F0E8)] hover:text-[#B4552D] dark:hover:bg-[#242119] dark:hover:text-[#E08A6F]"
             >
               全部资料
               <ArrowUpRight className="h-3 w-3" />
@@ -107,7 +107,7 @@ export function HomePage() {
           {loading ? (
             <div className="mt-1 space-y-0">
               {Array.from({ length: 6 }).map((_, index) => (
-                <div key={index} className="border-b border-[#F1EDE6] py-3 last:border-0 dark:border-[#2A2823]">
+                <div key={index} className="border-b border-[color:var(--panel-line,#F1EDE6)] py-3 last:border-0 dark:border-[#2A2823]">
                   <div className="shimmer h-3 w-4/5 rounded" />
                   <div className="shimmer mt-2 h-2.5 w-1/2 rounded" />
                 </div>
@@ -115,7 +115,7 @@ export function HomePage() {
             </div>
           ) : failed ? (
             <div className="flex flex-1 flex-col items-start justify-center py-10">
-              <p className="text-[12.5px] text-[#8B8579]">最近更新读取失败。</p>
+              <p className="text-[12.5px] text-[color:var(--page-faint,#8B8579)]">最近更新读取失败。</p>
               <button
                 type="button"
                 onClick={() => setAttempt((value) => value + 1)}
@@ -136,7 +136,7 @@ export function HomePage() {
             </div>
           ) : (
             <div className="flex flex-1 flex-col items-start justify-center py-10">
-              <p className="text-[12.5px] text-[#8B8579]">暂无内容。</p>
+              <p className="text-[12.5px] text-[color:var(--page-faint,#8B8579)]">暂无内容。</p>
               <button
                 type="button"
                 onClick={() => navigate('/library?create=1')}
@@ -152,9 +152,9 @@ export function HomePage() {
       <section className="mt-12">
         <div className="flex items-end justify-between gap-4">
           <div>
-            <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[#1C1B18] dark:text-[#F3EDE3]">资料库</h2>
+            <h2 className="text-[17px] font-semibold tracking-[-0.015em] text-[color:var(--page-ink,#1C1B18)] dark:text-[#F3EDE3]">资料库</h2>
           </div>
-          <span className="pb-0.5 text-[11px] tabular-nums text-[#9A9386]">{loading ? '—' : `${total} 条`}</span>
+          <span className="pb-0.5 text-[11px] tabular-nums text-[color:var(--page-faint,#9A9386)]">{loading ? '—' : `${total} 条`}</span>
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -189,10 +189,10 @@ export function HomePage() {
       </section>
 
       <section className="mt-3">
-        <div className="flex flex-col gap-4 rounded-lg border border-[#E5DFD5] bg-[#FBF8F2] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-[#2C2A25] dark:bg-[#1F1C16]">
+        <div className="flex flex-col gap-4 rounded-lg border border-[color:var(--panel-line,#E5DFD5)] bg-[var(--panel-soft,#FBF8F2)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-[#2C2A25] dark:bg-[#1F1C16]">
           <div className="flex items-center gap-3">
-            <MessageSquare className="h-[17px] w-[17px] shrink-0 text-[#6F6859] dark:text-[#B0A794]" strokeWidth={1.7} />
-            <p className="text-[14.5px] font-medium tracking-[-0.01em] text-[#1F1D19] dark:text-[#F0E9DD]">自由论坛</p>
+            <MessageSquare className="h-[17px] w-[17px] shrink-0 text-[color:var(--page-muted,#6F6859)] dark:text-[#B0A794]" strokeWidth={1.7} />
+            <p className="text-[14.5px] font-medium tracking-[-0.01em] text-[color:var(--page-ink,#1F1D19)] dark:text-[#F0E9DD]">自由论坛</p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <Button variant="ghost" size="sm" className="gap-1.5 px-3" onClick={() => navigate('/feedback')}>
@@ -212,7 +212,7 @@ export function HomePage() {
 }
 
 function Dot() {
-  return <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[#C9C1B2] dark:bg-[#4A443A]" />;
+  return <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[color:var(--panel-line-strong,#C9C1B2)] dark:bg-[#4A443A]" />;
 }
 
 function RecentRow({ item, onClick }: { item: HubItem; onClick: () => void }) {
@@ -221,17 +221,17 @@ function RecentRow({ item, onClick }: { item: HubItem; onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full items-start gap-3 border-b border-[#F1EDE6] px-1 py-3 text-left transition-colors duration-150 last:border-0 hover:bg-[#FAF7F1] dark:border-[#2A2823] dark:hover:bg-[#211E19]"
+      className="group flex w-full items-start gap-3 border-b border-[color:var(--panel-line,#F1EDE6)] px-1 py-3 text-left transition-colors duration-150 last:border-0 hover:bg-[color:var(--panel-soft,#FAF7F1)] dark:border-[#2A2823] dark:hover:bg-[#211E19]"
     >
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12.5px] font-medium text-[#2A2722] transition-colors group-hover:text-[#B4552D] dark:text-[#EDE6DA] dark:group-hover:text-[#E08A6F]">
+        <span className="block truncate text-[12.5px] font-medium text-[color:var(--page-ink,#2A2722)] transition-colors group-hover:text-[#B4552D] dark:text-[#EDE6DA] dark:group-hover:text-[#E08A6F]">
           {item.title}
         </span>
-        <span className="mt-0.5 block truncate text-[10.5px] text-[#9A9386]">
+        <span className="mt-0.5 block truncate text-[10.5px] text-[color:var(--page-faint,#9A9386)]">
           {config.shortTitle} · {item.author.name} · {formatRelativeTime(item.updated_at)}
         </span>
       </span>
-      <ArrowUpRight className="mt-1 h-3.5 w-3.5 shrink-0 text-[#C3BBAD] opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
+      <ArrowUpRight className="mt-1 h-3.5 w-3.5 shrink-0 text-[color:var(--page-faint,#C3BBAD)] opacity-0 transition-opacity duration-150 group-hover:opacity-100" />
     </button>
   );
 }

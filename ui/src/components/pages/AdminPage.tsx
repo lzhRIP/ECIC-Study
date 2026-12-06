@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import axios from 'axios';
 import { Link } from 'react-router-dom';
 import {
   ChevronDown,
@@ -29,6 +28,7 @@ import {
   type AdminComment,
   type AdminCommentStatus,
 } from '@/services/adminApi';
+import { getErrorMessage, isForbiddenError } from '@/services/httpError';
 
 const FILTERS: Array<{ key: AdminCommentStatus; label: string }> = [
   { key: 'all', label: '全部' },
@@ -69,10 +69,10 @@ export function AdminPage() {
       setHasMore(data.has_more);
       setForbidden(false);
     } catch (loadError) {
-      if (axios.isAxiosError(loadError) && loadError.response?.status === 403) {
+      if (isForbiddenError(loadError)) {
         setForbidden(true);
       } else {
-        setError('评论加载失败，请重试。');
+        setError(getErrorMessage(loadError, '评论加载失败，请重试。'));
       }
     } finally {
       setLoading(false);
@@ -103,8 +103,8 @@ export function AdminPage() {
         hidden: current.hidden + (updated.is_hidden ? 1 : -1),
       }));
       toast({ title: updated.is_hidden ? '评论已隐藏' : '评论已恢复', variant: 'success' });
-    } catch {
-      toast({ title: '操作失败', description: '请重试。', variant: 'error' });
+    } catch (updateError) {
+      toast({ title: '操作失败', description: getErrorMessage(updateError, '请重试。'), variant: 'error' });
     } finally {
       setBusyId(null);
     }
@@ -127,8 +127,8 @@ export function AdminPage() {
       }));
       setConfirmDeleteId(null);
       toast({ title: '评论已删除', variant: 'success' });
-    } catch {
-      toast({ title: '删除失败', description: '请重试。', variant: 'error' });
+    } catch (deleteError) {
+      toast({ title: '删除失败', description: getErrorMessage(deleteError, '请重试。'), variant: 'error' });
     } finally {
       setBusyId(null);
     }
@@ -136,11 +136,11 @@ export function AdminPage() {
 
   if (forbidden) {
     return (
-      <div className="border-t border-[#e7e3db] py-24 text-center dark:border-[#2d2a24]">
-        <ShieldCheck className="mx-auto h-7 w-7 text-[#a1947f]" />
-        <h1 className="mt-4 text-[22px] font-semibold text-[#1d1b17] dark:text-[#f0ece6]">没有管理员权限</h1>
-        <p className="mt-2 text-[12.5px] text-[#918673]">当前账号不能查看评论管理。</p>
-        <Link to="/" className="mt-6 inline-flex h-9 items-center rounded-md bg-[#1d1b17] px-4 text-[12.5px] text-white dark:bg-[#f0ece6] dark:text-[#1d1b17]">
+      <div className="border-t border-[color:var(--panel-line,#e7e3db)] py-24 text-center dark:border-[#2d2a24]">
+        <ShieldCheck className="mx-auto h-7 w-7 text-[color:var(--page-faint,#a1947f)]" />
+        <h1 className="mt-4 text-[22px] font-semibold text-[color:var(--page-ink,#1d1b17)] dark:text-[#f0ece6]">没有管理员权限</h1>
+        <p className="mt-2 text-[12.5px] text-[color:var(--page-faint,#918673)]">当前账号不能查看评论管理。</p>
+        <Link to="/" className="mt-6 inline-flex h-9 items-center rounded-md bg-[color:var(--page-ink,#1d1b17)] px-4 text-[12.5px] text-white dark:bg-[#f0ece6] dark:text-[#1d1b17]">
           回主页
         </Link>
       </div>
@@ -156,22 +156,22 @@ export function AdminPage() {
           <div className="flex items-center gap-3">
             <a
               href="/admin-console"
-              className="inline-flex h-8 items-center rounded-md bg-[#1d1b17] px-3 text-[11px] text-white transition-colors hover:bg-[#35312a] dark:bg-[#f0ece6] dark:text-[#1d1b17] dark:hover:bg-[#ded8cb]"
+              className="inline-flex h-8 items-center rounded-md bg-[color:var(--page-ink,#1d1b17)] px-3 text-[11px] text-white transition-colors hover:bg-[color:var(--page-ink-secondary,#35312a)] dark:bg-[#f0ece6] dark:text-[#1d1b17] dark:hover:bg-[#ded8cb]"
             >
               完整管理后台
             </a>
             <Link
               to="/admin/feedback"
-              className="inline-flex h-8 items-center rounded-md border border-[#dcd5ca] px-3 text-[11px] text-[#5d5649] transition-colors hover:border-[#bbb2a3] hover:bg-[#f2f0ec] dark:border-[#39352d] dark:text-[#d6cfc2] dark:hover:bg-[#221f1b]"
+              className="inline-flex h-8 items-center rounded-md border border-[color:var(--panel-line-strong,#dcd5ca)] px-3 text-[11px] text-[color:var(--page-ink-secondary,#5d5649)] transition-colors hover:border-[color:var(--panel-line-hover,#bbb2a3)] hover:bg-[color:var(--panel-soft,#f2f0ec)] dark:border-[#39352d] dark:text-[#d6cfc2] dark:hover:bg-[#221f1b]"
             >
               意见共享箱
             </Link>
-            <span className="text-[11.5px] text-[#918673]">共 {counts.total} 条，{counts.hidden} 条已隐藏</span>
+            <span className="text-[11.5px] text-[color:var(--page-faint,#918673)]">共 {counts.total} 条，{counts.hidden} 条已隐藏</span>
           </div>
         )}
       />
 
-      <div className="mt-5 flex flex-col gap-3 border-b border-[#e7e3db] pb-5 dark:border-[#2d2a24] sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-5 flex flex-col gap-3 border-b border-[color:var(--panel-line,#e7e3db)] pb-5 dark:border-[#2d2a24] sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-1.5">
           {FILTERS.map((filter) => (
             <button
@@ -181,12 +181,12 @@ export function AdminPage() {
               className={cn(
                 'rounded-md px-3 py-1.5 text-[11.5px] transition-colors duration-150',
                 status === filter.key
-                  ? 'bg-[#1d1b17] text-[#FCFAF5] dark:bg-[#f0ece6] dark:text-[#1d1b17]'
-                  : 'text-[#716858] hover:bg-[#f0ece6] dark:text-[#bdb4a5] dark:hover:bg-[#26231d]',
+                  ? 'bg-[color:var(--page-ink,#1d1b17)] text-[color:var(--page-canvas,#FCFAF5)] dark:bg-[#f0ece6] dark:text-[#1d1b17]'
+                  : 'text-[color:var(--page-muted,#716858)] hover:bg-[color:var(--panel-soft,#f0ece6)] dark:text-[#bdb4a5] dark:hover:bg-[#26231d]',
               )}
             >
               {filter.label}
-              <span className={cn('ml-1.5 tabular-nums', status === filter.key ? 'opacity-70' : 'text-[#a89d8a]')}>
+              <span className={cn('ml-1.5 tabular-nums', status === filter.key ? 'opacity-70' : 'text-[color:var(--page-faint,#a89d8a)]')}>
                 {filter.key === 'all' ? counts.total : filter.key === 'visible' ? counts.visible : counts.hidden}
               </span>
             </button>
@@ -214,7 +214,7 @@ export function AdminPage() {
       </div>
 
       {loading ? (
-        <div className="divide-y divide-[#ece8e2] dark:divide-[#2b2721]">
+        <div className="divide-y divide-[color:var(--panel-line,#ece8e2)] dark:divide-[#2b2721]">
           {Array.from({ length: 4 }).map((_, index) => (
             <div key={index} className="py-6">
               <div className="flex gap-3">
@@ -235,16 +235,16 @@ export function AdminPage() {
         </div>
       ) : comments.length === 0 ? (
         <div className="py-24 text-center">
-          <MessageCircle className="mx-auto h-7 w-7 text-[#b9b0a0]" />
-          <p className="mt-4 text-[14px] font-medium text-[#3b362e] dark:text-[#dfdad0]">
+          <MessageCircle className="mx-auto h-7 w-7 text-[color:var(--page-faint,#b9b0a0)]" />
+          <p className="mt-4 text-[14px] font-medium text-[color:var(--page-ink-secondary,#3b362e)] dark:text-[#dfdad0]">
             {submittedQuery ? '没有找到匹配的评论' : status === 'hidden' ? '没有隐藏的评论' : '还没有评论'}
           </p>
-          <p className="mt-1.5 text-[11.5px] text-[#a1947f]">
+          <p className="mt-1.5 text-[11.5px] text-[color:var(--page-faint,#a1947f)]">
             {submittedQuery ? '换一个关键词试试。' : '新评论会出现在这里。'}
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-[#ece8e2] dark:divide-[#2b2721]">
+        <div className="divide-y divide-[color:var(--panel-line,#ece8e2)] dark:divide-[#2b2721]">
           {comments.map((comment) => {
             const config = getHubConfig(comment.item.module);
             const busy = busyId === comment.id;
@@ -253,14 +253,14 @@ export function AdminPage() {
                 <div className="flex gap-3">
                   <Avatar className="h-9 w-9 shrink-0">
                     <AvatarImage src={comment.author.avatar_url} alt={comment.author.name} />
-                    <AvatarFallback className="bg-[#eae6e0] text-[10px] text-[#6f6657] dark:bg-[#322e27] dark:text-[#dfdad0]">
+                    <AvatarFallback className="bg-[color:var(--panel-selected,#eae6e0)] text-[10px] text-[color:var(--page-muted,#6f6657)] dark:bg-[#322e27] dark:text-[#dfdad0]">
                       {getInitials(comment.author.name)}
                     </AvatarFallback>
                   </Avatar>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#a1947f]">
-                      <span className="text-[12.5px] font-medium text-[#3b362e] dark:text-[#dfdad0]">{comment.author.name}</span>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[color:var(--page-faint,#a1947f)]">
+                      <span className="text-[12.5px] font-medium text-[color:var(--page-ink-secondary,#3b362e)] dark:text-[#dfdad0]">{comment.author.name}</span>
                       {comment.author.class_name && <span>{comment.author.class_name}</span>}
                       <span>· {formatRelativeTime(comment.created_at)}</span>
                       {comment.is_hidden && (
@@ -268,7 +268,7 @@ export function AdminPage() {
                       )}
                     </div>
 
-                    <p className="mt-2 whitespace-pre-wrap break-words text-[13.5px] leading-7 text-[#4a453b] dark:text-[#cbc4b9]">{comment.body}</p>
+                    <p className="mt-2 whitespace-pre-wrap break-words text-[13.5px] leading-7 text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#cbc4b9]">{comment.body}</p>
 
                     {comment.attachments.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -278,18 +278,18 @@ export function AdminPage() {
                             href={attachment.url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[#dbd4c9] bg-[#FFFFFF] px-2 py-1 text-[10.5px] text-[#6f6657] transition-colors hover:border-[#c4bcae] dark:border-[#39352d] dark:bg-[#1d1b17] dark:text-[#b8af9f]"
+                            className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[color:var(--panel-line-strong,#dbd4c9)] bg-[#FFFFFF] px-2 py-1 text-[10.5px] text-[color:var(--page-muted,#6f6657)] transition-colors hover:border-[color:var(--panel-line-hover,#c4bcae)] dark:border-[#39352d] dark:bg-[#1d1b17] dark:text-[#b8af9f]"
                           >
                             <FileText className="h-3 w-3 shrink-0" />
                             <span className="max-w-[220px] truncate">{attachment.original_name}</span>
-                            <span className="shrink-0 text-[#9e917b]">{formatBytes(attachment.size)}</span>
+                            <span className="shrink-0 text-[color:var(--page-faint,#9e917b)]">{formatBytes(attachment.size)}</span>
                           </a>
                         ))}
                       </div>
                     )}
 
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#a1947f]">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[color:var(--page-faint,#a1947f)]">
                         <Link to={`${config.path}?item=${comment.item.id}`} className="inline-flex min-w-0 items-center gap-1 transition-colors hover:text-[#B4552D]">
                           <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: config.accent }} />
                           <span className="truncate">{comment.item.title}</span>
@@ -301,7 +301,7 @@ export function AdminPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 gap-1.5 rounded-md px-2 text-[10.5px] text-[#716858] dark:text-[#bdb4a5]"
+                          className="h-7 gap-1.5 rounded-md px-2 text-[10.5px] text-[color:var(--page-muted,#716858)] dark:text-[#bdb4a5]"
                           onClick={() => void handleToggleHidden(comment)}
                           disabled={busy}
                         >

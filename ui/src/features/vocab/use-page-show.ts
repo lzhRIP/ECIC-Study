@@ -1,13 +1,7 @@
 import { useEffect, useRef } from 'react';
+import { subscribeVocab } from './store';
 
-const handlers = new Set<() => void>();
-
-export function notifyPageShow() {
-  handlers.forEach((handler) => handler());
-  window.dispatchEvent(new CustomEvent('vocab:page-show'));
-}
-
-export function usePageShow(callback: () => void) {
+export function usePageShow(callback: () => void, observeVocab = false) {
   const callbackRef = useRef(callback);
   callbackRef.current = callback;
 
@@ -17,19 +11,15 @@ export function usePageShow(callback: () => void) {
       if (document.visibilityState === 'visible') run();
     };
     const onFocus = () => run();
-    const onCustom = () => run();
-
-    handlers.add(run);
+    const unsubscribe = observeVocab ? subscribeVocab(run) : undefined;
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('vocab:page-show', onCustom);
     run();
 
     return () => {
-      handlers.delete(run);
+      unsubscribe?.();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('vocab:page-show', onCustom);
     };
-  }, []);
+  }, [observeVocab]);
 }

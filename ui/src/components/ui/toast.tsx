@@ -12,7 +12,7 @@ interface ToastItem extends ToastInput {
 const variantStyles: Record<ToastVariant, { bar: string; icon: string }> = {
   success: { bar: 'bg-[#736a5a]', icon: 'text-[#736a5a] dark:text-[#c6beb1]' },
   error: { bar: 'bg-[#98402F]', icon: 'text-[#98402F] dark:text-[#D99A87]' },
-  info: { bar: 'bg-[#8e836f]', icon: 'text-[#8e836f] dark:text-[#b8af9f]' },
+  info: { bar: 'bg-[color:var(--page-faint,#8e836f)]', icon: 'text-[color:var(--page-faint,#8e836f)] dark:text-[#b8af9f]' },
 };
 
 const variantIcons = {
@@ -87,19 +87,19 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: () => void 
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       role={variant === 'error' ? 'alert' : 'status'}
-      className="pointer-events-auto relative overflow-hidden rounded-lg border border-[#dbd4c9] bg-[#fcfcfc] shadow-[0_10px_36px_-18px_rgba(32,26,18,0.35)] dark:border-[#322e28] dark:bg-[#1d1b17]"
+      className="pointer-events-auto relative overflow-hidden rounded-lg border border-[color:var(--panel-line-strong,#dbd4c9)] bg-[#fcfcfc] shadow-[0_10px_36px_-18px_rgba(32,26,18,0.35)] dark:border-[#322e28] dark:bg-[#1d1b17]"
     >
       <span className={cn('absolute inset-y-0 left-0 w-[2px]', style.bar)} aria-hidden="true" />
       <div className="flex items-start gap-3 py-3 pl-4 pr-2.5">
         <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', style.icon)} />
         <div className="min-w-0 flex-1">
-          <p className="text-[12.5px] font-medium text-[#2b2721] dark:text-[#e9e5de]">{item.title}</p>
-          {item.description && <p className="mt-0.5 text-[11.5px] leading-5 text-[#7c7362] dark:text-[#ada28f]">{item.description}</p>}
+          <p className="text-[12.5px] font-medium text-[color:var(--page-ink,#2b2721)] dark:text-[#e9e5de]">{item.title}</p>
+          {item.description && <p className="mt-0.5 text-[11.5px] leading-5 text-[color:var(--page-muted,#7c7362)] dark:text-[#ada28f]">{item.description}</p>}
           {item.action && (
             <button
               type="button"
               onClick={() => { item.action?.onClick(); onDismiss(); }}
-              className="mt-2 text-[11.5px] font-medium text-[#6a6254] underline decoration-[#cac3b7] underline-offset-4 hover:text-[#554e43] dark:text-[#E08A6F]"
+              className="mt-2 text-[11.5px] font-medium text-[color:var(--page-muted,#6a6254)] underline decoration-[color:var(--panel-line-strong,#cac3b7)] underline-offset-4 hover:text-[color:var(--page-ink-secondary,#554e43)] dark:text-[#E08A6F]"
             >
               {item.action.label}
             </button>
@@ -109,7 +109,7 @@ function ToastRow({ item, onDismiss }: { item: ToastItem; onDismiss: () => void 
           type="button"
           aria-label="关闭提示"
           onClick={onDismiss}
-          className="rounded-md p-1.5 text-[#a39783] transition-colors duration-150 hover:bg-[#ede8e0] hover:text-[#3b362e] dark:hover:bg-[#292620] dark:hover:text-[#e9e5de]"
+          className="rounded-md p-1.5 text-[color:var(--page-faint,#a39783)] transition-colors duration-150 hover:bg-[color:var(--panel-selected,#ede8e0)] hover:text-[color:var(--page-ink-secondary,#3b362e)] dark:hover:bg-[#292620] dark:hover:text-[#e9e5de]"
         >
           <X className="h-3 w-3" />
         </button>

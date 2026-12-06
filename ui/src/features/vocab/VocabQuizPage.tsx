@@ -12,20 +12,16 @@ import { loadWordBooks } from './book-loader';
 import {
   getAllBookWords,
   getCustomBooks,
-  getUnitCompleted,
-  markUnitCompleted,
+  getFlowSettings,
+  getMasteredSet,
+  getStudyWords,
+  leaveCompletedSession,
   markWordKnown,
-  markWordsLearned,
+  recordCompletedSession,
   recordPracticeItem,
   recordWrongWord,
-  saveCelebration,
   setCurrentBookState,
-  setUnitProgress,
 } from './store';
-import { getFlowSettings } from './store';
-import { getMasteredSet } from './word-status';
-import { calcCheckinStats, getMaxStreak, getMilestoneMessage, markTodayChecked } from './checkin';
-import { safeGet } from './storage';
 import { Modal, Panel, Spinner } from './components';
 import { useToast } from '@/components/ui/toast-context';
 
@@ -241,29 +237,12 @@ export function VocabQuizPage() {
   const finish = (words: VocabWord[]) => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    markWordsLearned(words);
-
     const currentBook = activeBookRef.current;
-    let nextUnitIndex: number | null = null;
-    let nextUnitName = '';
-    if (currentBook && 'chapters' in currentBook) {
-      const chapter = currentBook.chapters[unitIndex];
-      if (chapter) {
-        const mastered = getMasteredSet();
-        const masteredCount = chapter.words.filter((word) => mastered.has(word.word)).length;
-        setUnitProgress(currentBook.id, unitIndex, masteredCount);
-        if (masteredCount >= chapter.words.length) {
-          const completed = getUnitCompleted();
-          if (!completed[currentBook.id] || !completed[currentBook.id][unitIndex]) {
-            markUnitCompleted(currentBook.id, unitIndex);
-          }
-        }
-      }
-      if (unitIndex + 1 < currentBook.chapters.length) {
-        nextUnitIndex = unitIndex + 1;
-        nextUnitName = currentBook.chapters[unitIndex + 1]?.name || '';
-      }
-    }
+    recordCompletedSession(words, currentBook, unitIndex);
+
+    const nextUnit = currentBook && 'chapters' in currentBook ? currentBook.chapters[unitIndex + 1] : undefined;
+    const nextUnitIndex = nextUnit ? unitIndex + 1 : null;
+    const nextUnitName = nextUnit?.name || '';
 
     setDone({
       words: words.length,
@@ -298,7 +277,7 @@ export function VocabQuizPage() {
           found = books.find((book) => String(book.id) === bookId);
           if (found) {
             const chapter = found.chapters[unitIndex] || found.chapters[0];
-            const saved = safeGet<VocabWord[]>('studyWords_' + found.id, []);
+            const saved = getStudyWords(found.id);
             const useSaved = (source === 'selected' || source === 'saved') && saved.length > 0;
             base = useSaved ? saved : (chapter ? chapter.words : []);
             pool = getAllBookWords(found);
@@ -581,19 +560,7 @@ export function VocabQuizPage() {
       finalUnitIndex = done.nextUnitIndex;
       finalUnitName = done.nextUnitName || unitName;
     }
-    if (book) setCurrentBookState(book.id, book.title, finalUnitIndex, finalUnitName);
-
-    const { records, newlyChecked } = markTodayChecked();
-    if (newlyChecked) {
-      const stats = calcCheckinStats(records);
-      getMaxStreak(records);
-      saveCelebration({
-        streakDays: stats.streakDays,
-        totalDays: stats.totalDays,
-        milestoneMsg: getMilestoneMessage(stats.streakDays),
-        timestamp: Date.now(),
-      });
-    }
+    leaveCompletedSession(book, finalUnitIndex, finalUnitName);
     if (continueNext && book && done.nextUnitIndex !== null) {
       navigate('/vocab/study/' + book.id + '/' + done.nextUnitIndex + '?source=unit');
       return;

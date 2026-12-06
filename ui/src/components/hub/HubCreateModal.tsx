@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FilePlus2, Loader2, Paperclip, Save, X } from 'lucide-react';
-import axios from 'axios';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,7 +8,8 @@ import { SimpleSelect } from '@/components/ui/simple-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast-context';
 import type { HubItem, HubModule, HubItemPayload } from '@/services/hubApi';
-import { createHubItem, updateHubItem, uploadHubFiles } from '@/services/hubApi';
+import { hubCollection } from '@/lib/hubCollectionClient';
+import { getErrorMessage } from '@/services/httpError';
 import type { HubModuleConfig } from '@/lib/hubConfig';
 
 interface FieldConfig {
@@ -73,12 +73,6 @@ function normaliseLinkUrl(value: string) {
   return `https://${raw}`;
 }
 
-function responseMessage(error: unknown) {
-  if (!axios.isAxiosError(error)) return '';
-  const data = error.response?.data as { msg?: string } | undefined;
-  return data?.msg || '';
-}
-
 interface HubCreateModalProps {
   open: boolean;
   module: HubModule;
@@ -99,7 +93,8 @@ export function HubCreateModal({
   const { toast } = useToast();
   const isEditing = Boolean(initialItem);
   const fields = MODULE_FIELDS[module];
-  const draftKey = `ecic_hub_draft_${module}`;
+  const draft = useMemo(() => hubCollection.draft(module), [module]);
+  const activeForm = useRef<object | null>(null);
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
   const [body, setBody] = useState('');
@@ -112,9 +107,16 @@ export function HubCreateModal({
   const [dragging, setDragging] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
 
+  useLayoutEffect(() => {
+    if (!open) return;
+    activeForm.current = {};
+    return () => { activeForm.current = null; };
+  }, [open, initialItem]);
+
   useEffect(() => {
     if (!open) return;
     setSubmitting(false);
+    setUploadPercent(null);
     setFiles([]);
     setDragging(false);
 
@@ -129,50 +131,24 @@ export function HubCreateModal({
       return;
     }
 
-    const rawDraft = window.localStorage.getItem(draftKey);
-    if (rawDraft) {
-      try {
-        const draft = JSON.parse(rawDraft) as {
-          title?: string; summary?: string; body?: string;
-          tagsText?: string; linkUrl?: string; metadata?: Record<string, string>;
-        };
-        if (draft.title || draft.summary || draft.body) {
-          setTitle(draft.title || '');
-          setSummary(draft.summary || '');
-          setBody(draft.body || '');
-          setTagsText(draft.tagsText || '');
-          setLinkUrl(draft.linkUrl || '');
-          setMetadata(draft.metadata || {});
-          setDraftRestored(true);
-          return;
-        }
-      } catch {
-        window.localStorage.removeItem(draftKey);
-      }
-    }
-
-    setTitle('');
-    setSummary('');
-    setBody('');
-    setTagsText('');
-    setLinkUrl('');
-    setMetadata({});
-    setDraftRestored(false);
-  }, [open, initialItem, draftKey]);
+    const saved = draft.read();
+    setTitle(saved?.title ?? '');
+    setSummary(saved?.summary ?? '');
+    setBody(saved?.body ?? '');
+    setTagsText(saved?.tagsText ?? '');
+    setLinkUrl(saved?.linkUrl ?? '');
+    setMetadata(saved?.metadata ?? {});
+    setDraftRestored(Boolean(saved));
+  }, [open, initialItem, draft]);
 
   useEffect(() => {
-    if (!open || isEditing) return;
+    if (!open || isEditing || submitting) return;
     const timer = window.setTimeout(() => {
-      if (!title.trim() && !summary.trim() && !body.trim()) {
-        window.localStorage.removeItem(draftKey);
-        return;
-      }
-      window.localStorage.setItem(draftKey, JSON.stringify({
-        title, summary, body, tagsText, linkUrl, metadata,
-      }));
+      const hasDraft = title.trim() || summary.trim() || body.trim();
+      draft.write(hasDraft ? { title, summary, body, tagsText, linkUrl, metadata } : null);
     }, 320);
     return () => window.clearTimeout(timer);
-  }, [open, isEditing, draftKey, title, summary, body, tagsText, linkUrl, metadata]);
+  }, [open, isEditing, submitting, draft, title, summary, body, tagsText, linkUrl, metadata]);
 
   const tags = useMemo(
     () => tagsText.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean).slice(0, 8),
@@ -202,6 +178,7 @@ export function HubCreateModal({
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (submitting) return;
     if (!title.trim()) {
       toast({ title: '请填写标题', description: '标题用于在列表中标识该内容。', variant: 'error' });
       return;
@@ -217,6 +194,7 @@ export function HubCreateModal({
       });
       return;
     }
+    const active = activeForm.current;
     setSubmitting(true);
     const payload: HubItemPayload = {
       module,
@@ -229,38 +207,40 @@ export function HubCreateModal({
       metadata,
     };
     try {
-      const saved = isEditing && initialItem
-        ? await updateHubItem(initialItem.id, payload)
-        : await createHubItem(payload);
-      if (files.length > 0) {
-        try {
-          await uploadHubFiles(saved.id, files, setUploadPercent);
-        } catch (uploadError) {
-          console.error('附件上传失败:', uploadError);
-          toast({
-            title: '内容已保存，但附件上传失败',
-            description: responseMessage(uploadError) || '正文已保存，附件可稍后在编辑中补充。',
-            variant: 'error',
-          });
-        }
+      const saved = await hubCollection.saveItem(payload, initialItem?.id, files, (percent) => {
+        if (activeForm.current === active) setUploadPercent(percent);
+      });
+      if (!saved) return;
+      if (!isEditing) draft.write(null);
+      if (activeForm.current !== active) return;
+      if (saved.attachmentFailure) {
+        const { error } = saved.attachmentFailure;
+        console.error('附件上传失败:', error);
+        toast({
+          title: '内容已保存，但附件上传失败',
+          description: getErrorMessage(error, '正文已保存，附件可稍后在编辑中补充。'),
+          variant: 'error',
+        });
       }
       toast({
         title: isEditing ? '修改已保存' : '发布成功',
         description: isEditing ? '已更新。' : undefined,
         variant: 'success',
       });
-      window.localStorage.removeItem(draftKey);
-      onSaved(saved);
+      onSaved(saved.item);
     } catch (error) {
+      if (activeForm.current !== active) return;
       console.error('保存失败:', error);
       toast({
         title: '保存失败',
-        description: responseMessage(error) || '保存失败，请重试。',
+        description: getErrorMessage(error, '保存失败，请重试。'),
         variant: 'error',
       });
     } finally {
-      setSubmitting(false);
-      setUploadPercent(null);
+      if (activeForm.current === active) {
+        setSubmitting(false);
+        setUploadPercent(null);
+      }
     }
   };
 
@@ -276,20 +256,20 @@ export function HubCreateModal({
       <form onSubmit={handleSubmit}>
         <div className="px-6 pb-5 pt-7 sm:px-8">
           <div className="pr-10">
-            <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-[#171512] dark:text-[#edebe6]">
+            <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-[color:var(--page-ink,#171512)] dark:text-[#edebe6]">
               {isEditing ? '编辑内容' : config.createLabel}
             </h2>
             {draftRestored && (
-              <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[#ded8ce] bg-[#f2f0ec] px-3 py-2 text-[11px] text-[#6f6657] dark:border-[#37332b] dark:bg-[#221f1b] dark:text-[#c6bfb2]">
+              <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border border-[color:var(--panel-line,#ded8ce)] bg-[var(--panel-soft,#f2f0ec)] px-3 py-2 text-[11px] text-[color:var(--page-muted,#6f6657)] dark:border-[#37332b] dark:bg-[#221f1b] dark:text-[#c6bfb2]">
                 <span>已恢复上次未发布的草稿。</span>
                 <button
                   type="button"
                   onClick={() => {
-                    window.localStorage.removeItem(draftKey);
+                    draft.write(null);
                     setTitle(''); setSummary(''); setBody(''); setTagsText(''); setLinkUrl(''); setMetadata({});
                     setDraftRestored(false);
                   }}
-                  className="shrink-0 text-[#6a6254] underline decoration-[#cac3b7] underline-offset-4 dark:text-[#E08A6F]"
+                  className="shrink-0 text-[color:var(--page-muted,#6a6254)] underline decoration-[color:var(--panel-line-strong,#cac3b7)] underline-offset-4 dark:text-[#E08A6F]"
                 >
                   清空草稿
                 </button>
@@ -301,7 +281,7 @@ export function HubCreateModal({
         <div className="max-h-[calc(100vh-17rem)] space-y-5 overflow-y-auto overscroll-contain px-6 py-6 sm:px-8">
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="sm:col-span-2">
-              <span className="mb-1.5 block text-xs font-semibold text-[#4a453b] dark:text-[#cbc4b9]">标题 <span className="text-[#98402F]">*</span></span>
+              <span className="mb-1.5 block text-xs font-semibold text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#cbc4b9]">标题 <span className="text-[#98402F]">*</span></span>
               <Input
                 data-autofocus
                 value={title}
@@ -315,10 +295,10 @@ export function HubCreateModal({
                 }
                 className="h-11 rounded-md"
               />
-              <span className="mt-1 block text-right text-[10px] tabular-nums text-[#a89d8a]">{title.length} / 180</span>
+              <span className="mt-1 block text-right text-[10px] tabular-nums text-[color:var(--page-faint,#a89d8a)]">{title.length} / 180</span>
             </label>
             <label className="sm:col-span-2">
-              <span className="mb-1.5 block text-xs font-semibold text-[#4a453b] dark:text-[#cbc4b9]">标签</span>
+              <span className="mb-1.5 block text-xs font-semibold text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#cbc4b9]">标签</span>
               <Input
                 value={tagsText}
                 onChange={(event) => setTagsText(event.target.value)}
@@ -329,7 +309,7 @@ export function HubCreateModal({
           </div>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-[#4a453b] dark:text-[#cbc4b9]">摘要</span>
+            <span className="mb-1.5 block text-xs font-semibold text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#cbc4b9]">摘要</span>
             <Input
               value={summary}
               onChange={(event) => setSummary(event.target.value)}
@@ -342,7 +322,7 @@ export function HubCreateModal({
           <div className="grid gap-4 sm:grid-cols-2">
             {fields.map((field) => (
               <label key={field.key} className={field.key === 'coverage' || field.key === 'contact' ? 'sm:col-span-2' : ''}>
-                <span className="mb-1.5 block text-xs font-semibold text-[#4a453b] dark:text-[#cbc4b9]">{field.label}</span>
+                <span className="mb-1.5 block text-xs font-semibold text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#cbc4b9]">{field.label}</span>
                 {field.type === 'select' ? (
                   <SimpleSelect
                     value={metadata[field.key] || ''}
@@ -365,7 +345,7 @@ export function HubCreateModal({
           </div>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-[#4a453b] dark:text-[#cbc4b9]">{BODY_LABELS[module]}</span>
+            <span className="mb-1.5 block text-xs font-semibold text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#cbc4b9]">{BODY_LABELS[module]}</span>
             <Textarea
               value={body}
               onChange={(event) => setBody(event.target.value)}
@@ -380,25 +360,25 @@ export function HubCreateModal({
                 }
               }}
             />
-            <span className="mt-1 flex items-center justify-between text-[10px] text-[#a89d8a]">
+            <span className="mt-1 flex items-center justify-between text-[10px] text-[color:var(--page-faint,#a89d8a)]">
               <span>Ctrl / ⌘ + Enter 提交</span>
               <span className="tabular-nums">{body.length} / 30000</span>
             </span>
           </label>
 
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold text-[#4a453b] dark:text-[#cbc4b9]">{LINK_LABELS[module]}</span>
+            <span className="mb-1.5 block text-xs font-semibold text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#cbc4b9]">{LINK_LABELS[module]}</span>
             <Input
               value={linkUrl}
               onChange={(event) => setLinkUrl(event.target.value)}
               placeholder="https://..."
               className="h-11 rounded-md"
             />
-            <span className="mt-1 block text-[10px] leading-5 text-[#a89d8a]">支持完整网址；省略协议时将自动补全为 https://。</span>
+            <span className="mt-1 block text-[10px] leading-5 text-[color:var(--page-faint,#a89d8a)]">支持完整网址；省略协议时将自动补全为 https://。</span>
           </label>
 
           <div>
-            <span className="mb-1.5 block text-xs font-semibold text-[#4a453b] dark:text-[#cbc4b9]">附件</span>
+            <span className="mb-1.5 block text-xs font-semibold text-[color:var(--page-ink-secondary,#4a453b)] dark:text-[#cbc4b9]">附件</span>
             <label
               onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
               onDragLeave={() => setDragging(false)}
@@ -409,8 +389,8 @@ export function HubCreateModal({
               }}
               className={`flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed px-4 py-5 text-[12.5px] transition-colors duration-150 ${
                 dragging
-                  ? 'border-[#B4552D] bg-[#f1ede7] text-[#8B3A2B] dark:border-[#E08A6F] dark:bg-[#282520] dark:text-[#E08A6F]'
-                  : 'border-[#d3cec4] bg-[#f4f2ee] text-[#8e836f] hover:border-[#b5ab9b] hover:bg-[#eeeae3] dark:border-[#39352d] dark:bg-[#23201b] dark:text-[#aea391] dark:hover:border-[#5b5448] dark:hover:bg-[#292620]'
+                  ? 'border-[#B4552D] bg-[color:var(--panel-soft,#f1ede7)] text-[#8B3A2B] dark:border-[#E08A6F] dark:bg-[#282520] dark:text-[#E08A6F]'
+                  : 'border-[color:var(--panel-line-strong,#d3cec4)] bg-[var(--panel-soft,#f4f2ee)] text-[color:var(--page-faint,#8e836f)] hover:border-[color:var(--panel-line-hover,#b5ab9b)] hover:bg-[color:var(--panel-selected,#eeeae3)] dark:border-[#39352d] dark:bg-[#23201b] dark:text-[#aea391] dark:hover:border-[#5b5448] dark:hover:bg-[#292620]'
               }`}
             >
               <FilePlus2 className="h-5 w-5" />
@@ -429,10 +409,10 @@ export function HubCreateModal({
             {files.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {files.map((file, index) => (
-                  <span key={`${file.name}-${index}`} className="inline-flex items-center gap-1.5 rounded-sm bg-[#eae6e0] px-3 py-1.5 text-xs text-[#564f44] dark:bg-[#25221d] dark:text-[#cbc4b9]">
+                  <span key={`${file.name}-${index}`} className="inline-flex items-center gap-1.5 rounded-sm bg-[color:var(--panel-selected,#eae6e0)] px-3 py-1.5 text-xs text-[color:var(--page-ink-secondary,#564f44)] dark:bg-[#25221d] dark:text-[#cbc4b9]">
                     <Paperclip className="h-3.5 w-3.5" />
                     {file.name}
-                    <button type="button" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))} className="rounded-sm p-0.5 transition-colors hover:bg-[#ded8ce] dark:hover:bg-[#39352d]">
+                    <button type="button" onClick={() => setFiles((current) => current.filter((_, i) => i !== index))} className="rounded-sm p-0.5 transition-colors hover:bg-[color:var(--panel-selected,#ded8ce)] dark:hover:bg-[#39352d]">
                       <X className="h-3 w-3" />
                     </button>
                   </span>
@@ -442,8 +422,8 @@ export function HubCreateModal({
           </div>
         </div>
 
-        <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-[#ded8ce] bg-[#FFFFFF]/90 px-6 py-4  sm:px-8 dark:border-[#2c2923] dark:bg-[#1d1b17]">
-          <p className="hidden text-xs text-[#9e917b] sm:block dark:text-[#928775]">
+        <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-[color:var(--panel-line,#ded8ce)] bg-[#FFFFFF]/90 px-6 py-4  sm:px-8 dark:border-[#2c2923] dark:bg-[#1d1b17]">
+          <p className="hidden text-xs text-[color:var(--page-faint,#9e917b)] sm:block dark:text-[#928775]">
             {uploadPercent !== null
               ? `正在上传附件 ${uploadPercent}%`
               : '发布后仍可编辑。'}

@@ -3,13 +3,9 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/contexts/AuthContext';
 
-interface ProtectedRouteProps {
-  children: ReactNode;
-}
-
-export function ProtectedRoute({ children }: ProtectedRouteProps) {
+export function AdminRoute({ children }: { children: ReactNode }) {
   const location = useLocation();
-  const { status } = useAuth();
+  const { status, isAdmin } = useAuth();
 
   if (status === 'loading') {
     return <Skeleton className="w-full h-full" />;
@@ -19,22 +15,7 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  return <>{children}</>;
-}
-
-export function AdminRoute({ children }: ProtectedRouteProps) {
-  const location = useLocation();
-  const { status, user } = useAuth();
-
-  if (status === 'loading') {
-    return <Skeleton className="w-full h-full" />;
-  }
-
-  if (status !== 'authenticated' || !user) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
-  }
-
-  if (user.role !== 'admin') {
+  if (!isAdmin) {
     return <Navigate to="/login" state={{ from: location, adminRequired: true }} replace />;
   }
 

@@ -138,11 +138,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 4, scale: 0.995, transition: { duration: 0.12 } }}
             transition={{ type: 'spring', stiffness: 480, damping: 36, mass: 0.7 }}
-            className="relative w-full max-w-[560px] overflow-hidden rounded-xl border border-[#e3ded5] bg-white shadow-[0_28px_90px_-28px_rgba(32,26,18,0.45)] dark:border-[#322e28] dark:bg-[#1b1915]"
+            className="relative w-full max-w-[560px] overflow-hidden rounded-xl border border-[color:var(--panel-line,#e3ded5)] bg-white shadow-[0_28px_90px_-28px_rgba(32,26,18,0.45)] dark:border-[#322e28] dark:bg-[#1b1915]"
             onClick={(event) => event.stopPropagation()}
           >
             <Command shouldFilter={false} loop>
-              <div className="flex items-center gap-3 border-b border-[#ebe7e1] px-4 dark:border-[#2d2a24]">
+              <div className="flex items-center gap-3 border-b border-[color:var(--panel-line,#ebe7e1)] px-4 dark:border-[#2d2a24]">
                 <Search className="h-4 w-4 shrink-0 text-[#918673]" />
                 <Command.Input
                   autoFocus
@@ -154,7 +154,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 {searching ? (
                   <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#b9b0a0]" />
                 ) : (
-                  <kbd className="hidden shrink-0 rounded border border-[#e3ded5] px-1.5 py-0.5 text-[10px] text-[#a1947f] sm:block dark:border-[#3a362e]">
+                  <kbd className="hidden shrink-0 rounded border border-[color:var(--panel-line,#e3ded5)] px-1.5 py-0.5 text-[10px] text-[#a1947f] sm:block dark:border-[#3a362e]">
                     esc
                   </kbd>
                 )}
@@ -283,7 +283,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 )}
               </Command.List>
 
-              <div className="flex items-center justify-between border-t border-[#ebe7e1] px-4 py-2.5 text-[10.5px] text-[#a1947f] dark:border-[#2d2a24]">
+              <div className="flex items-center justify-between border-t border-[color:var(--panel-line,#ebe7e1)] px-4 py-2.5 text-[10.5px] text-[#a1947f] dark:border-[#2d2a24]">
                 <span>↑↓ 选择 · ↵ 打开</span>
                 <span>{isMac ? '⌘K' : 'Ctrl K'} 随时打开</span>
               </div>
@@ -327,7 +327,7 @@ function PaletteItem({
     <Command.Item
       value={label}
       onSelect={onSelect}
-      className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors duration-100 data-[selected=true]:bg-[#f2f0eb] dark:data-[selected=true]:bg-[#26231d]"
+      className="flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors duration-100 data-[selected=true]:bg-[var(--panel-soft,#f2f0eb)] dark:data-[selected=true]:bg-[#26231d]"
     >
       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-[#eae6e0] text-[#716858] dark:border-[#35312a] dark:text-[#bdb4a5]">
         {icon}
@@ -358,7 +358,7 @@ function ResultItem({
     <Command.Item
       value={value}
       onSelect={onSelect}
-      className="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors duration-100 data-[selected=true]:bg-[#f2f0eb] dark:data-[selected=true]:bg-[#26231d]"
+      className="flex cursor-pointer items-start gap-3 rounded-lg px-3 py-2.5 text-left outline-none transition-colors duration-100 data-[selected=true]:bg-[var(--panel-soft,#f2f0eb)] dark:data-[selected=true]:bg-[#26231d]"
     >
       <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-md border border-[#eae6e0] text-[#716858] dark:border-[#35312a] dark:text-[#bdb4a5]">
         {icon}

@@ -9,14 +9,16 @@ import {
   clearKnownWords,
   getBookProgress,
   getCustomBooks,
+  getCustomWords,
   getFlowSettings,
+  getKnownSet,
   getProfile,
   saveCustomBooks,
+  saveCustomWords,
   saveFlowSettings,
   saveProfile,
 } from './store';
-import { getKnownSet } from './word-status';
-import { readImageFile, safeGet, safeSet } from './storage';
+import { readImageFile } from './storage';
 import { usePageShow } from './use-page-show';
 import { useToast } from '@/components/ui/toast-context';
 import { EmptyState, Modal, PageHead, Panel, Switch, VocabNav } from './components';
@@ -47,7 +49,7 @@ export function VocabSettingsPage() {
   const [newWord, setNewWord] = useState('');
   const [newTranslation, setNewTranslation] = useState('');
   const [newSentence, setNewSentence] = useState('');
-  const [legacyWords, setLegacyWords] = useState<VocabWord[]>(safeGet<VocabWord[]>('custom_words', []));
+  const [legacyWords, setLegacyWords] = useState<VocabWord[]>(getCustomWords());
   const [knownWords, setKnownWords] = useState<string[]>(Array.from(getKnownSet()).sort());
   const [selectedKnown, setSelectedKnown] = useState<string[]>([]);
   const [clearInput, setClearInput] = useState('');
@@ -57,7 +59,7 @@ export function VocabSettingsPage() {
     setProfile(getProfile());
     setFlows(getFlowSettings());
     setCustomBooks(getCustomBooks());
-    setLegacyWords(safeGet<VocabWord[]>('custom_words', []));
+    setLegacyWords(getCustomWords());
     setKnownWords(Array.from(getKnownSet()).sort());
     loadWordBooks().then(setBooks).catch(() => undefined);
   };
@@ -200,7 +202,7 @@ export function VocabSettingsPage() {
       return;
     }
     const next = [...legacyWords, { word, translation, en_def: '', sentences: [] }];
-    safeSet('custom_words', next);
+    saveCustomWords(next);
     setLegacyWords(next);
     setNewWord('');
     setNewTranslation('');
@@ -209,7 +211,7 @@ export function VocabSettingsPage() {
 
   const removeLegacyWord = (word: string) => {
     const next = legacyWords.filter((item) => item.word !== word);
-    safeSet('custom_words', next);
+    saveCustomWords(next);
     setLegacyWords(next);
   };
 
@@ -446,7 +448,7 @@ export function VocabSettingsPage() {
             <div className="vocab-panel-heading">
               <div>
                 <h2 className="vocab-panel-title">零散生词</h2>
-                <p className="vocab-muted">旧版“自制单词”数据放在这里，仍然是 custom_words。</p>
+                <p className="vocab-muted">这里可以管理旧版“自制单词”。</p>
               </div>
             </div>
             <div className="vocab-word-form is-compact">
