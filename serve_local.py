@@ -11,7 +11,6 @@ UI_DIR = BASE / "ui"
 DIST = UI_DIR / "dist"
 sys.path.insert(0, str(BASE / "api"))
 DATA = BASE / "data"
-DATA.mkdir(parents=True, exist_ok=True)
 
 os.environ.setdefault("FLASK_ENV", "development")
 os.environ.setdefault("DATABASE_URL", f"sqlite:///{(DATA / 'dev.db').as_posix()}")
@@ -22,14 +21,18 @@ os.environ.setdefault("ALLOW_PUBLIC_REGISTRATION", "false")
 os.environ.setdefault("EMAIL_DELIVERY_MODE", "console")
 os.environ.setdefault("EMAIL_DEV_REVEAL_CODE", "true")
 
-from app import create_app, db
-from app.schema import ensure_schema
+from app import create_app
+from app.schema import has_admin
 
 app = create_app()
 
 with app.app_context():
-    db.create_all()
-    ensure_schema()
+    if not has_admin():
+        print(
+            "本地数据库还没有管理员账号。请设置 ADMIN_PASSWORD 后重启，"
+            "或在 api/ 目录运行 flask --app wsgi ensure-admin --password <密码>。",
+            flush=True,
+        )
 
 
 @app.after_request

@@ -1,7 +1,8 @@
 import os
 import re
 
-from flask import Flask, jsonify, request
+import click
+from flask import Flask, current_app, jsonify, request
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager
 from flask_migrate import Migrate
@@ -43,13 +44,29 @@ def create_app():
     # 必须先导入全部模型再建表，否则新库缺表、ensure_schema 会读不到 site_setting 而启动失败。
     with app.app_context():
         from app import models as _models  # noqa: F401  注册所有模型
-        from app.schema import ensure_schema
+        from app.schema import ensure_admin, ensure_schema
+
+        database_url = db.engine.url
+        if database_url.get_backend_name() == 'sqlite':
+            database_path = database_url.database
+            if database_url.query.get('uri') == 'true' and database_path:
+                database_path = database_path.removeprefix('file:')
+            if database_path and database_path != ':memory:' and database_url.query.get('mode') != 'memory':
+                parent_dir = os.path.dirname(database_path)
+                if parent_dir:
+                    os.makedirs(parent_dir, exist_ok=True)
 
         db.create_all()
         try:
             ensure_schema()
-        except Exception:  # 补列失败不应阻止站点启动
-            app.logger.exception('数据库结构同步失败，已跳过（站点继续启动）')
+            _, status = ensure_admin(app)
+            if status == 'created':
+                app.logger.info('已创建管理员账号')
+            elif status == 'promoted':
+                app.logger.info('已将账号设为管理员')
+        except Exception:
+            db.session.rollback()
+            app.logger.exception('数据库结构或管理员初始化失败')
 
     origins = app.config.get('CORS_ORIGINS') or []
     if origins:
@@ -89,6 +106,23 @@ def create_app():
     from app.services.moderation import register_cli
 
     register_cli(app)
+
+    @app.cli.command('ensure-admin')
+    @click.option('--username')
+    @click.option('--email')
+    @click.option('--password')
+    def ensure_admin_command(username, email, password):
+        """创建管理员账号或将现有账号设为管理员。"""
+        user, status = ensure_admin(current_app, username=username, email=email, password=password)
+        if status == 'skipped':
+            raise click.ClickException('请设置 ADMIN_PASSWORD 或通过 --password 提供密码。')
+
+        messages = {
+            'created': '已创建管理员账号 {username}。',
+            'promoted': '已将账号 {username} 设为管理员。',
+            'exists': '账号 {username} 已是管理员。',
+        }
+        click.echo(messages[status].format(username=user.username))
 
     @app.before_request
     def api_access_gate():

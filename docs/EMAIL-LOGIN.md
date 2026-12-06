@@ -61,7 +61,7 @@ EMAIL_DEV_REVEAL_CODE=false
 
 1. 选择邮件服务并完成发信账号或域名验证。
 2. 把 SMTP 信息写入服务器 `/etc/ecic/ecic.env`，权限保持 `640 root:ecic`。
-3. 部署新版本，确保 `init_db.py` 创建 `email_verification_code` 表。
+3. 部署新版本，启动后端并确认应用已创建 `email_verification_code` 表。
 4. 使用一个真实邮箱请求验证码，确认能收到邮件并完成登录。
 5. 检查服务日志，确认没有 SMTP 认证或端口连接错误。
 

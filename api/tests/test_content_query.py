@@ -34,6 +34,7 @@ class ContentQueryTests(unittest.TestCase):
         with patch.multiple(
             Config,
             SQLALCHEMY_DATABASE_URI='sqlite://',
+            ADMIN_PASSWORD='',
             HUB_UPLOAD_FOLDER=str(self.upload_dir),
             OSS_BUCKET='',
             USE_X_ACCEL_REDIRECT=False,

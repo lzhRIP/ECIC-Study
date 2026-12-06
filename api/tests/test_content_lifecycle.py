@@ -29,6 +29,7 @@ class ContentLifecycleTests(unittest.TestCase):
         with patch.multiple(
             Config,
             SQLALCHEMY_DATABASE_URI='sqlite://',
+            ADMIN_PASSWORD='',
             HUB_UPLOAD_FOLDER=str(self.upload_dir),
             OSS_BUCKET='',
             JWT_SECRET_KEY='test-only-jwt-signing-key-for-content-lifecycle',

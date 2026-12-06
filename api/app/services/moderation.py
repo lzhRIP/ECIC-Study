@@ -2,7 +2,6 @@
 
 import os
 import random
-import secrets
 from datetime import datetime, timedelta, timezone
 
 import click
@@ -577,45 +576,5 @@ def auto_moderate_command(force_scan):
     )
 
 
-@click.command('ensure-admins')
-@with_appcontext
-def ensure_admins_command():
-    """预置 admin1 / admin2（密码取 ADMIN1_PASSWORD / ADMIN2_PASSWORD，未提供则随机生成并输出）。"""
-    max_admins = int(current_app.config.get('ADMIN_MAX_COUNT', 5))
-    for username, env_key in (('admin1', 'ADMIN1_PASSWORD'), ('admin2', 'ADMIN2_PASSWORD')):
-        existing = User.query.filter(func_lower(username)).first()
-        if existing:
-            if existing.role != 'admin':
-                click.echo(f'EXISTS {username} 已存在但不是管理员，未做修改')
-            else:
-                click.echo(f'EXISTS {username} 已是管理员')
-            continue
-        if User.query.filter_by(role='admin').count() >= max_admins:
-            click.echo(f'SKIP {username} 管理员数量已达上限 {max_admins}')
-            continue
-        password = (os.environ.get(env_key) or '').strip()
-        generated = not password
-        if generated:
-            password = secrets.token_urlsafe(9)
-        user = User(
-            username=username,
-            email=f'{username}@ecic.local',
-            role='admin',
-            nickname=username,
-            created_at=datetime.utcnow(),
-        )
-        user.set_password(password)
-        db.session.add(user)
-        db.session.commit()
-        prefix = 'CREATED_PASSWORD' if generated else 'CREATED'
-        click.echo(f'{prefix} {username} {password}')
-
-
-def func_lower(value):
-    from sqlalchemy import func
-    return func.lower(User.username) == value.lower()
-
-
 def register_cli(app):
     app.cli.add_command(auto_moderate_command)
-    app.cli.add_command(ensure_admins_command)

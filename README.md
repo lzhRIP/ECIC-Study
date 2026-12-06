@@ -58,9 +58,12 @@ Linux / macOS 用 `./run-local.sh`，Windows 双击 `run-local.cmd`，作用等�
 
 | 变量 | 说明 |
 | --- | --- |
-| `DATABASE_URL` | 数据库地址。不填则用 SQLite；生产填 `postgresql+psycopg2://用户:密码@主机:5432/库名` |
+| `DATABASE_URL` | 数据库地址。开发环境未配置此项和 `DB_*` 时使用 `data/dev.db` |
+| `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` / `DB_NAME` | PostgreSQL 连接参数。生产环境未设置 `DATABASE_URL` 时必须设置 `DB_PASSWORD` |
+| `ADMIN_USERNAME` | 初始化使用的管理员用户名，默认 `admin` |
+| `ADMIN_PASSWORD` | 设置后，启动时创建管理员或将同名账号设为管理员。默认留空 |
 | `SECRET_KEY` / `JWT_SECRET_KEY` | 会话与令牌密钥，生产必填 |
-| `ECIC_PRODUCTION` | 设为 `1` 时强制要求上面几项，缺了直接启动失败 |
+| `ECIC_PRODUCTION` | 设为 `1` 时启用生产配置，要求设置会话密钥与数据库连接 |
 | `HUB_UPLOAD_FOLDER` | 附件存放目录 |
 | `MAX_CONTENT_LENGTH_MB` | 单次上传上限，默认 50 |
 | `SMTP_*` | 邮件发送；本地可用 `EMAIL_DELIVERY_MODE=console` 把验证码打到终端 |
