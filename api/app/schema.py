@@ -1,6 +1,9 @@
-from sqlalchemy import inspect, text
+from datetime import datetime
+
+from sqlalchemy import func, inspect, text
 
 from app import db
+from app.models.user import User
 
 COMMENT_COLUMNS = {
     'is_hidden': 'BOOLEAN NOT NULL DEFAULT FALSE',
@@ -73,3 +76,38 @@ def ensure_schema():
     from app.services.moderation import ensure_default_settings
 
     ensure_default_settings()
+
+
+def has_admin() -> bool:
+    return db.session.query(User.id).filter_by(role='admin').first() is not None
+
+
+def ensure_admin(app, username=None, email=None, password=None):
+    username = (username or app.config.get('ADMIN_USERNAME') or '').strip() or 'admin'
+    email = (email or app.config.get('ADMIN_EMAIL') or '').strip() or 'admin@ecic.local'
+    if password is None:
+        password = app.config.get('ADMIN_PASSWORD') or ''
+    if not password.strip():
+        return None, 'skipped'
+
+    user = User.query.filter(func.lower(User.username) == username.lower()).first()
+    if user is not None:
+        if user.role == 'admin':
+            return user, 'exists'
+        user.role = 'admin'
+        db.session.commit()
+        return user, 'promoted'
+
+    user = User(
+        username=username,
+        email=email,
+        role='admin',
+        nickname='管理员',
+        real_name='管理员',
+        description='',
+        created_at=datetime.utcnow(),
+    )
+    user.set_password(password)
+    db.session.add(user)
+    db.session.commit()
+    return user, 'created'

@@ -257,7 +257,15 @@ export function SiteHeader({ currentPage, onOpenSearch }: SiteHeaderProps) {
                       <>
                         {isAdmin ? (
                           <>
-                            <MobileItem icon={ShieldCheck} label="管理后台" active={currentPage === 'admin'} onClick={() => go('/admin')} />
+                            <MobileItem
+                              icon={ShieldCheck}
+                              label="管理后台（新标签页）"
+                              active={currentPage === 'admin'}
+                              onClick={() => {
+                                setMobileOpen(false);
+                                window.open('/admin-console', '_blank', 'noopener,noreferrer');
+                              }}
+                            />
                             <MobileItem icon={LogOut} label="退出管理员" active={false} onClick={() => { void handleSignOut(); }} />
                           </>
                         ) : isGuest ? (

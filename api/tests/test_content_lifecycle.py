@@ -17,7 +17,7 @@ from app import create_app, db
 from app.models.ai_usage import AIUsageDaily
 from app.models.forum import ForumComment, ForumPost
 from app.models.hub import CommentAttachment, ContentAttachment, ContentComment, ContentItem
-from app.models.moderation import DeletionRecord, EditRequest
+from app.models.moderation import Ban, DeletionRecord, EditRequest, Report, UserWarning
 from app.models.schedule_event import ScheduleEvent
 from app.models.user import User
 from config import Config
@@ -29,6 +29,7 @@ class ContentLifecycleTests(unittest.TestCase):
         with patch.multiple(
             Config,
             SQLALCHEMY_DATABASE_URI='sqlite://',
+            ADMIN_PASSWORD='',
             HUB_UPLOAD_FOLDER=str(self.upload_dir),
             OSS_BUCKET='',
             JWT_SECRET_KEY='test-only-jwt-signing-key-for-content-lifecycle',
@@ -285,9 +286,12 @@ class ContentLifecycleTests(unittest.TestCase):
             created_by_id=self.author.id, title='Study session', start_date=date(2026, 1, 1),
         )
         usage = AIUsageDaily(user=self.author, request_count=1)
-        db.session.add_all([post, forum_comment, schedule, usage])
+        other_user = self.create_user('other')
+        warning_received = UserWarning(user_id=self.author.id, reason='Warning', issued_by_id=self.admin.id)
+        warning_issued = UserWarning(user_id=other_user.id, reason='Issued by former mod', issued_by_id=self.author.id)
+        db.session.add_all([post, forum_comment, schedule, usage, warning_received, warning_issued])
         db.session.commit()
-        target_id, retained_id = self.author.id, retained_page.id
+        target_id, retained_id, surviving_warning_id = self.author.id, retained_page.id, warning_issued.id
 
         # Import here so HTTP regression tests can also run against the old routes.
         from app.services.content_lifecycle import purge_user
@@ -297,6 +301,10 @@ class ContentLifecycleTests(unittest.TestCase):
         self.assertIsNotNone(db.session.get(ContentItem, retained_id))
         self.assertEqual(ContentItem.query.count(), 1)
         self.assertEqual(ContentAttachment.query.count(), 1)
+        self.assertEqual(UserWarning.query.filter_by(user_id=target_id).count(), 0)
+        surviving_warning = db.session.get(UserWarning, surviving_warning_id)
+        self.assertIsNotNone(surviving_warning)
+        self.assertIsNone(surviving_warning.issued_by_id)
         for model in (
             ContentComment, CommentAttachment, ForumPost, ForumComment, ScheduleEvent, AIUsageDaily,
         ):
@@ -348,6 +356,54 @@ class ContentLifecycleTests(unittest.TestCase):
         self.assertEqual([item.original_name for item in remaining], ['four.txt'])
         self.assertEqual(CommentAttachment.query.count(), 5)
         self.assertEqual(len(list(self.upload_dir.iterdir())), 5)
+
+    def test_assessment_report_rejects_warn_and_bans_without_fake_deletion_record(self):
+        report = Report(
+            reporter_id=None,
+            target_type='forum_post',
+            target_id=0,
+            target_author_id=self.author.id,
+            target_title=f'{self.author.username} 的封禁评估',
+            reason='警告累计 3 次：请审核是否封禁',
+            evidence='[2026-12-05] reason',
+        )
+        db.session.add(report)
+        db.session.commit()
+
+        self.sign_in(self.admin)
+        warn_resp = self.client.post(f'/api/admin/reports/{report.id}/warn', json={})
+        self.assertEqual(warn_resp.status_code, 400)
+        self.assertEqual(UserWarning.query.count(), 0)
+        self.assertEqual(DeletionRecord.query.count(), 0)
+
+        ban_resp = self.client.post(f'/api/admin/reports/{report.id}/ban', json={'days': 3, 'reason': '多次违规'})
+        self.assertEqual(ban_resp.status_code, 200)
+        self.assertNotIn('已删除', ban_resp.get_json()['msg'])
+        self.assertEqual(Ban.query.filter_by(user_id=self.author.id).count(), 1)
+        self.assertEqual(DeletionRecord.query.count(), 0)
+
+    def test_hide_report_target_skips_already_hidden_content(self):
+        reporter = self.create_user('reporter')
+        post = ForumPost(author=self.author, title='Hidden post', is_hidden=True)
+        db.session.add(post)
+        db.session.flush()
+        report = Report(
+            reporter_id=reporter.id,
+            target_type='forum_post',
+            target_id=post.id,
+            target_author_id=self.author.id,
+            target_title=post.title,
+            reason='违规内容',
+        )
+        db.session.add(report)
+        db.session.commit()
+
+        from app.services.moderation import hide_report_target
+        hidden_title = hide_report_target(report, self.admin, '再次隐藏')
+        db.session.commit()
+
+        self.assertEqual(hidden_title, '')
+        self.assertEqual(DeletionRecord.query.count(), 0)
 
 
 if __name__ == '__main__':

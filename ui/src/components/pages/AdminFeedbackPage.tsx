@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Archive, CheckCheck, Loader2, MessageSquareQuote, RotateCcw, Trash2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Archive, ArrowLeft, CheckCheck, Loader2, MessageSquareQuote, RotateCcw, Trash2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -128,6 +129,15 @@ export function AdminFeedbackPage() {
 
   return (
     <div className="mx-auto w-full max-w-[820px] pb-16">
+      <div className="pt-6">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2 text-[11.5px] text-[#8e836f] transition-colors hover:text-[#3b362e] dark:text-[#988e7c] dark:hover:text-[#dfdad0]"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          返回主页
+        </Link>
+      </div>
       <PageHeader
         title="意见共享箱"
         actions={(

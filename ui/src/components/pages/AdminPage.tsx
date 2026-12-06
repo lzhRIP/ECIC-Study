@@ -156,9 +156,11 @@ export function AdminPage() {
           <div className="flex items-center gap-3">
             <a
               href="/admin-console"
+              target="_blank"
+              rel="noopener noreferrer"
               className="inline-flex h-8 items-center rounded-md bg-[color:var(--page-ink,#1d1b17)] px-3 text-[11px] text-white transition-colors hover:bg-[color:var(--page-ink-secondary,#35312a)] dark:bg-[#f0ece6] dark:text-[#1d1b17] dark:hover:bg-[#ded8cb]"
             >
-              完整管理后台
+              完整管理后台（新标签页）
             </a>
             <Link
               to="/admin/feedback"

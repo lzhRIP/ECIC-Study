@@ -56,9 +56,9 @@ export function UserDropdown({ collapsed, showText, changePage }: UserDropdownPr
           </DropdownMenuItem>
           {isAdmin ? (
             <>
-              <DropdownMenuItem className="rounded-lg py-2 text-[13px] focus:bg-[var(--panel-soft,#ede8e0)] dark:focus:bg-[#292620]" onClick={() => { window.location.href = '/admin-console'; }}>
+              <DropdownMenuItem className="rounded-lg py-2 text-[13px] focus:bg-[var(--panel-soft,#ede8e0)] dark:focus:bg-[#292620]" onClick={() => { window.open('/admin-console', '_blank', 'noopener,noreferrer'); }}>
                 <ShieldCheck className="mr-2 h-3.5 w-3.5" />
-                <span>管理后台</span>
+                <span>管理后台（新标签页）</span>
               </DropdownMenuItem>
               <DropdownMenuItem className="rounded-lg py-2 text-[13px] focus:bg-[var(--panel-soft,#ede8e0)] dark:focus:bg-[#292620]" onClick={handleLogout}>
                 <LogOut className="mr-2 h-3.5 w-3.5" />

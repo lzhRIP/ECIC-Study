@@ -145,6 +145,7 @@ function render() {
   const main = $('#main');
   main.innerHTML = `<h2>${TABS.find(t => t[0] === tab)[1]}</h2><div id="view"><p class="empty">加载中…</p></div>`;
   VIEWS[tab]($('#view')).catch(e => { $('#view').innerHTML = `<p class="empty" style="color:var(--danger)">${esc(e.message)}</p>`; });
+  if (tab !== 'overview') updateHeader();
 }
 
 function pager(total, page, perPage, hasMore, onLoad) {
@@ -164,18 +165,22 @@ const PAGE_TAG = { pending: ['待审', 'warn'], published: ['已发布', 'ok'], 
 VIEWS.overview = async view => {
   const [data, boardData] = await Promise.all([api('/api/admin/overview'), api('/api/site/board?per_page=5')]);
   const s = data.stats;
+  const stats = [
+    [s.users, '用户数（不含访客）', 'users', ''],
+    [s.pages, '页面数', 'pages', ''],
+    [s.forum_posts, '论坛内容', 'forum', ''],
+    [s.forum_comments, '论坛评论', 'forum', ''],
+    [s.hub_comments, '页面评论', 'hubcomments', ''],
+    [s.pending_pages, '待审页面', 'pages', 'warn'],
+    [s.pending_edit_requests, '待审编辑申请', 'edits', 'warn'],
+    [s.pending_reports, '未处理举报', 'reports', 'danger'],
+    [s.pending_appeals, '待审申诉', 'appeals', 'warn'],
+    [s.unread_feedback, '未读意见', 'feedback', 'ok'],
+  ];
   view.innerHTML = `
     <div class="statgrid">
-      <div class="stat"><b>${s.users}</b><span>用户数（不含访客）</span></div>
-      <div class="stat"><b>${s.pages}</b><span>页面数</span></div>
-      <div class="stat"><b>${s.forum_posts}</b><span>论坛内容</span></div>
-      <div class="stat"><b>${s.forum_comments}</b><span>论坛评论</span></div>
-      <div class="stat"><b>${s.hub_comments}</b><span>页面评论</span></div>
-      <div class="stat"><b>${s.pending_pages}</b><span>待审页面</span></div>
-      <div class="stat"><b>${s.pending_edit_requests}</b><span>待审编辑申请</span></div>
-      <div class="stat"><b>${s.pending_reports}</b><span>未处理举报</span></div>
-      <div class="stat"><b>${s.pending_appeals}</b><span>待审申诉</span></div>
-      <div class="stat"><b>${s.unread_feedback}</b><span>未读意见</span></div>
+      ${stats.map(([v, label, tab, color]) =>
+        `<div class="stat" data-tab="${tab}" title="点击进入${label.includes('待审') || label.includes('举报') || label.includes('意见') ? '对应处理界面' : ''}"><b${color && v > 0 ? ` class="${color}"` : ''}>${v}</b><span>${label}</span></div>`).join('')}
     </div>
     <div class="card">
       <h3 style="margin:0 0 10px">在线用户（${data.online.count} 人，10 分钟内有操作）</h3>
@@ -189,6 +194,7 @@ VIEWS.overview = async view => {
       <div class="card"><h3 style="margin:0 0 10px">最近编辑公示</h3>${boardData.edits.length ? boardData.edits.map(d =>
         `<p style="margin:6px 0">【${esc(d.page_title)}】${esc(d.reason)} <span class="muted">— ${esc(d.editor)} · ${fmt(d.created_at)}</span></p>`).join('') : '<p class="muted">暂无</p>'}</div>
     </div>`;
+  view.querySelectorAll('.stat[data-tab]').forEach(el => { el.onclick = () => { location.hash = '#/' + el.dataset.tab; }; });
   updateHeader(data);
 };
 
@@ -202,6 +208,18 @@ async function updateHeader(data) {
   bar.textContent = busy ? '待办：' + parts.join(' · ') : '待办全部清空 ✓';
   bar.classList.toggle('zero', !busy);
   $('#online-count').textContent = data.online.count;
+  const todoByTab = { pages: t.pages, edits: t.edit_requests, reports: t.reports, appeals: t.appeals, feedback: t.feedback };
+  document.querySelectorAll('#tabs button').forEach(b => {
+    const old = b.querySelector('.tab-badge');
+    if (old) old.remove();
+    const n = todoByTab[b.dataset.tab] || 0;
+    if (n > 0) {
+      const badge = document.createElement('span');
+      badge.className = 'tab-badge';
+      badge.textContent = n > 99 ? '99+' : String(n);
+      b.appendChild(badge);
+    }
+  });
 }
 
 // ---------- 页面审批 / 管理 ----------
@@ -445,9 +463,11 @@ VIEWS.reports = async (view, page = 1, status = window._rpStatus || 'pending') =
       <span class="muted">举报人 ${r.reporter_role === 'admin' ? uname(r.reporter, r.reporter_role) : esc(r.reporter)} · 被举报作者 ${r.target_author ? uname(r.target_author, r.target_author_role) : '—'} · ${fmt(r.created_at)}</span></div>
     <p style="margin:6px 0">举报理由：${esc(r.reason)}</p>
     ${r.content ? `<div class="bodytext" style="max-height:120px">${esc(r.content)}</div>` : ''}
+    ${r.author_warning_count > 0 ? `<p class="muted" style="color:var(--danger)">该作者已被警告 ${r.author_warning_count} 次（累计 3 次将进入封禁评估）</p>` : ''}
     ${r.status === 'pending' ? `<div class="actions">
       <button class="small" data-act="dismiss">驳回举报</button>
-      <button class="small danger" data-act="ban">封禁作者</button>
+      ${r.target_id ? `<button class="small" data-act="warn">删除内容但不封禁</button>` : ''}
+      <button class="small danger" data-act="ban">${r.target_id ? '封禁作者并删除内容' : '封禁作者'}</button>
     </div>` : `<p class="muted">处理人 ${esc(r.handler)} · ${fmt(r.handled_at)}</p>`}
   </div>`).join('');
   list.onclick = async e => {
@@ -456,15 +476,28 @@ VIEWS.reports = async (view, page = 1, status = window._rpStatus || 'pending') =
     const id = btn.closest('[data-id]').dataset.id;
     const r = data.reports.find(x => String(x.id) === id);
     if (btn.dataset.act === 'dismiss') {
-      if (!await askConfirm('驳回举报', `确定驳回这条对《${r.target_title}》的举报？`)) return;
+      if (!await askConfirm('驳回举报', `确定驳回这条对《${r.target_title}》的举报？内容将保留。`)) return;
       await api(`/api/admin/reports/${id}/dismiss`, { method: 'POST' });
-      toast('已驳回'); render(); updateHeader();
+      toast('已驳回'); render();
       return;
     }
+    if (btn.dataset.act === 'warn') {
+      if (!r.target_id) { toast('封禁评估不含具体内容，请选择驳回或直接封禁'); return; }
+      if (!r.target_author) { toast('被举报作者已不存在，无法警告'); return; }
+      if (!await askConfirm('删除内容并警告',
+        `将删除《${r.target_title}》，不封禁作者，同时警告 ${r.target_author}（当前累计 ${r.author_warning_count} 次）。警告满 3 次会自动提交封禁评估。`)) return;
+      const res = await api(`/api/admin/reports/${id}/warn`, { method: 'POST', body: {} });
+      toast(res.msg || '已删除内容并警告'); render();
+      return;
+    }
+    const banConfirmMsg = r.target_id
+      ? `将隐藏《${r.target_title}》并进入封禁流程。`
+      : `将对 ${r.target_author} 进入封禁流程。`;
+    if (!await askConfirm(r.target_id ? '封禁并删除' : '封禁作者', banConfirmMsg)) return;
     const ban = await askBanDays(`封禁 ${r.target_author}（举报处置）`);
     if (!ban) return;
-    await api(`/api/admin/reports/${id}/ban`, { method: 'POST', body: ban });
-    toast(`已封禁 ${r.target_author} ${ban.days} 天`); render(); updateHeader();
+    const res = await api(`/api/admin/reports/${id}/ban`, { method: 'POST', body: ban });
+    toast(res.msg || `已封禁 ${r.target_author} ${ban.days} 天`); render();
   };
   view.querySelector('#rp-pager').appendChild(pager(data.total, page, 10, data.has_more, n => VIEWS.reports(view, n, status)));
 };
@@ -680,17 +713,20 @@ VIEWS.feedback = async (view, page = 1, status = window._fbStatus || 'all') => {
   const data = await api(`/api/feedback?status=${status}&page=${page}&per_page=10`);
   view.innerHTML = `
     <div class="filters">${['all', 'new', 'read', 'archived'].map(k =>
-      `<button class="small ${status === k ? 'primary' : ''}" data-st="${k}">${{ all: '全部', new: '未读', read: '已读/已处理', archived: '已归档' }[k]} (${k === 'all' ? data.total : (data.counts[k] ?? 0)})</button>`).join('')}</div>
+      `<button class="small ${status === k ? 'primary' : ''}" data-st="${k}">${{ all: '全部', new: '未读', read: '已读/已处理', archived: '已归档' }[k]} (${k === 'all' ? (data.counts.total ?? data.total) : (data.counts[k] ?? 0)})</button>`).join('')}</div>
     <div id="fb-list"></div><div id="fb-pager"></div>`;
   view.querySelectorAll('[data-st]').forEach(b => b.onclick = () => VIEWS.feedback(view, 1, b.dataset.st));
   const list = view.querySelector('#fb-list');
   if (!data.notes.length) { list.innerHTML = '<p class="empty">暂无意见</p>'; return; }
   list.innerHTML = data.notes.map(n => `<div class="card" data-id="${n.receipt}">
-    <div class="row">${n.status === 'new' ? statusTag('未读', 'warn') : statusTag('已处理', 'ok')}
+    <div class="row">${{ new: statusTag('未读', 'warn'), read: statusTag('已处理', 'ok'), archived: statusTag('已归档', 'info') }[n.status] || statusTag(n.status, 'info')}
       <span class="muted">回执 ${esc(n.receipt)} · ${esc(n.date)}</span></div>
     <div class="bodytext" style="max-height:150px">${esc(n.content)}</div>
     <div class="actions">
       ${n.status === 'new' ? `<button class="small primary" data-act="handle">标记已处理</button>` : ''}
+      ${n.status === 'archived'
+        ? `<button class="small" data-act="restore">恢复为已处理</button>`
+        : `<button class="small" data-act="archive">归档</button>`}
       <button class="small danger" data-act="del">删除意见</button>
     </div></div>`).join('');
   list.onclick = async e => {
@@ -699,12 +735,19 @@ VIEWS.feedback = async (view, page = 1, status = window._fbStatus || 'all') => {
     const receipt = btn.closest('[data-id]').dataset.id;
     if (btn.dataset.act === 'handle') {
       await api(`/api/feedback/${receipt}/handle`, { method: 'POST' });
-      toast('已标记为处理'); render(); updateHeader();
+      toast('已标记为处理'); render();
+      return;
+    }
+    if (btn.dataset.act === 'archive' || btn.dataset.act === 'restore') {
+      const status = btn.dataset.act === 'archive' ? 'archived' : 'read';
+      await api(`/api/feedback/${receipt}`, { method: 'PATCH', body: { status } });
+      toast(btn.dataset.act === 'archive' ? '已归档' : '已恢复');
+      render();
       return;
     }
     if (!await askConfirm('删除意见', '确定删除这条匿名意见？')) return;
     await api(`/api/feedback/${receipt}`, { method: 'DELETE' });
-    toast('已删除'); render(); updateHeader();
+    toast('已删除'); render();
   };
   view.querySelector('#fb-pager').appendChild(pager(data.total, page, 10, data.has_more, n => VIEWS.feedback(view, n, status)));
 };

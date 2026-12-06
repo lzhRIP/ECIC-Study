@@ -20,6 +20,7 @@ from app.models.moderation import (
     Ban,
     EditRequest,
     Report,
+    UserWarning,
 )
 from app.models.user import User
 from app.services import content_lifecycle
@@ -41,8 +42,11 @@ from app.services.moderation import (
     ban_days_choices,
     ban_user,
     get_setting,
+    hide_report_target,
     reject_page,
     set_setting,
+    warn_user,
+    warning_count,
 )
 
 bp = Blueprint('admin_api', __name__, url_prefix='/api/admin')
@@ -138,9 +142,15 @@ def _edit_request_payload(item):
     }
 
 
-def _report_payload(report):
+def _report_payload(report, warning_counts=None):
     reporter = report.reporter
     author = db.session.get(User, report.target_author_id) if report.target_author_id else None
+    if not report.target_author_id:
+        author_warnings = 0
+    elif warning_counts is not None:
+        author_warnings = warning_counts.get(report.target_author_id, 0)
+    else:
+        author_warnings = warning_count(report.target_author_id)
     return {
         'id': report.id,
         'target_type': report.target_type,
@@ -157,6 +167,7 @@ def _report_payload(report):
         'target_author_id': report.target_author_id,
         'target_author': author.username if author else '',
         'target_author_role': author.role if author else '',
+        'author_warning_count': author_warnings,
         'handler': report.handled_by.username if report.handled_by else '',
         'handled_at': iso(report.handled_at),
         'created_at': iso(report.created_at),
@@ -526,8 +537,15 @@ def list_reports():
         for key in ('pending', 'dismissed', 'actioned')
     }
     counts['all'] = Report.query.count()
+    author_ids = {item.target_author_id for item in pagination.items if item.target_author_id}
+    warning_counts = dict(
+        db.session.query(UserWarning.user_id, func.count(UserWarning.id))
+        .filter(UserWarning.user_id.in_(author_ids))
+        .group_by(UserWarning.user_id)
+        .all()
+    ) if author_ids else {}
     return jsonify({
-        'reports': [_report_payload(item) for item in pagination.items],
+        'reports': [_report_payload(item, warning_counts=warning_counts) for item in pagination.items],
         'page': page,
         'per_page': per_page,
         'total': pagination.total,
@@ -583,14 +601,53 @@ def ban_from_report(report_id):
         evidence = snapshot[1] if snapshot else ''
     reason = str(data.get('reason') or '').strip() or f'举报处置：{report.reason}'
     ban_user(target, days, reason, admin, evidence=evidence)
+    hidden_title = hide_report_target(report, admin, f'{reason}（封禁 {target.username} {days} 天，内容一并隐藏）')
     report.status = 'actioned'
     report.handled_by_id = admin.id
     report.handled_at = datetime.utcnow()
     db.session.commit()
+    msg = (
+        f'已封禁 {target.username} {days} 天，内容《{hidden_title}》已隐藏'
+        if hidden_title else f'已封禁 {target.username} {days} 天'
+    )
     return jsonify({
-        'msg': f'已封禁 {target.username} {days} 天',
+        'msg': msg,
         'report': _report_payload(report),
     }), 200
+
+
+@bp.route('/reports/<int:report_id>/warn', methods=['POST'])
+@admin_required
+def warn_from_report(report_id):
+    """删除被举报内容但不封禁作者，同时给作者记一次警告。"""
+    admin = current_user()
+    report = db.session.get(Report, report_id)
+    if not report:
+        return jsonify({'msg': '举报不存在'}), 404
+    if report.status != 'pending':
+        return jsonify({'msg': '该举报已处理'}), 409
+    if not report.target_id:
+        return jsonify({'msg': '封禁评估举报不含具体内容，请选择驳回或直接封禁'}), 400
+    target = db.session.get(User, report.target_author_id) if report.target_author_id else None
+    if not target:
+        return jsonify({'msg': '被举报内容的作者已不存在'}), 404
+    if target.role == 'admin':
+        return jsonify({'msg': '管理员账号不可被警告'}), 400
+    data = _json()
+    reason = str(data.get('reason') or '').strip() or f'举报处置：{report.reason}'
+    hidden_title = hide_report_target(report, admin, f'{reason}（删除内容并警告 {target.username}）')
+    count = warn_user(target, reason, admin, report_id=report.id)
+    report.status = 'actioned'
+    report.handled_by_id = admin.id
+    report.handled_at = datetime.utcnow()
+    db.session.commit()
+    msg = (
+        f'已隐藏内容《{hidden_title}》并警告 {target.username}（累计 {count} 次）'
+        if hidden_title else f'已警告 {target.username}（累计 {count} 次）'
+    )
+    if count >= 3:
+        msg += '，已自动提交封禁评估'
+    return jsonify({'msg': msg, 'warning_count': count, 'report': _report_payload(report)}), 200
 
 
 # ---------- 申诉审批 ----------

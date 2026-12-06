@@ -1,5 +1,6 @@
 import os
 from datetime import timedelta
+from pathlib import Path
 from urllib.parse import quote_plus
 
 
@@ -45,12 +46,17 @@ def _database_uri():
     if explicit:
         return explicit
 
+    production = _is_production()
+    db_vars = ('DB_USER', 'DB_PASSWORD', 'DB_HOST', 'DB_PORT', 'DB_NAME')
+    if not production and not any(name in os.environ for name in db_vars):
+        return f"sqlite:///{(Path(__file__).resolve().parents[1] / 'data' / 'dev.db').as_posix()}"
+
     user = (os.environ.get('DB_USER') or 'ecic').strip()
     password = (os.environ.get('DB_PASSWORD') or '').strip()
     host = (os.environ.get('DB_HOST') or '127.0.0.1').strip()
     port = (os.environ.get('DB_PORT') or '5432').strip()
     name = (os.environ.get('DB_NAME') or 'ecic').strip()
-    if not password and _is_production():
+    if not password and production:
         raise RuntimeError('DB_PASSWORD must be set in production')
     return (
         'postgresql+psycopg2://'
@@ -73,6 +79,8 @@ class Config:
 
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(days=_env_int('JWT_ACCESS_DAYS', 7))
     GUEST_SESSION_DAYS = _env_int('GUEST_SESSION_DAYS', 30)
+    # 登录页勾选「自动登录」后的保持天数：签发长有效期令牌并写入持久化 Cookie。
+    REMEMBER_LOGIN_DAYS = _env_int('REMEMBER_LOGIN_DAYS', 30)
     JWT_TOKEN_LOCATION = ['cookies']
     JWT_COOKIE_SECURE = _env_bool('JWT_COOKIE_SECURE', PRODUCTION)
     JWT_COOKIE_SAMESITE = 'Lax'

@@ -15,6 +15,8 @@ export interface IdentityUser extends Partial<ProfileFields> {
   avatar_url?: string;
   class_name?: string;
   uid?: string;
+  /** 被警告次数（管理员/访客不返回） */
+  warning_count?: number;
 }
 
 export interface SessionResponse {

@@ -25,8 +25,9 @@ header .brand{font-weight:700;letter-spacing:.5px}
 .todobar{flex:1;font-size:13px;color:var(--warn);min-width:200px}
 .todobar.zero{color:var(--muted)}
 nav{display:flex;gap:6px;flex-wrap:wrap;padding:12px 22px 0}
-nav button{border-radius:999px}
+nav button{border-radius:999px;position:relative}
 nav button.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.tab-badge{position:absolute;top:-6px;right:-4px;background:var(--danger);color:#fff;font-size:10.5px;line-height:1;padding:3px 6px;border-radius:999px;font-weight:600;pointer-events:none}
 main{padding:16px 22px 60px;max-width:1200px}
 h2{margin:4px 0 14px;font-size:19px}
 table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
@@ -41,8 +42,12 @@ tr:last-child td{border-bottom:none}
 .uname{color:var(--name-user);font-weight:600}
 .uname.is-admin{color:var(--name-admin)}
 .statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-bottom:16px}
-.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;cursor:pointer;transition:border-color .15s}
+.stat:hover{border-color:#c9c2b4}
 .stat b{display:block;font-size:24px}
+.stat b.warn{color:var(--warn)}
+.stat b.danger{color:var(--danger)}
+.stat b.ok{color:var(--name-admin)}
 .stat span{font-size:12px;color:var(--muted)}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;align-items:center}
 .filters input{width:200px}
@@ -91,6 +96,6 @@ a{color:var(--accent)}
 <div id="modal-root"><div class="box" id="modal-box"></div></div>
 <div id="toast"></div>
 
-<script src="/admin-console.js?v=1.7.3" defer></script>
+<script src="/admin-console.js?v=1.7.4-patch1" defer></script>
 </body>
 </html>

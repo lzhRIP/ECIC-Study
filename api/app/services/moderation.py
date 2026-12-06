@@ -2,7 +2,6 @@
 
 import os
 import random
-import secrets
 from datetime import datetime, timedelta, timezone
 
 import click
@@ -20,6 +19,7 @@ from app.models.moderation import (
     EditRequest,
     Report,
     SiteSetting,
+    UserWarning,
 )
 from app.models.user import User
 
@@ -285,6 +285,86 @@ def record_deletion(admin, target_type, title, reason):
     ))
 
 
+def hide_report_target(report, admin, reason):
+    """举报处置时隐藏被举报内容（等价于删除展示），并写入删除公示。返回实际隐藏的标题。"""
+    if not report.target_id:
+        return ''
+    title = report.target_title or ''
+    hidden = False
+    if report.target_type == 'page':
+        item = db.session.get(ContentItem, report.target_id)
+        if item and item.status != 'hidden':
+            title = item.title or title
+            item.status = 'hidden'
+            item.review_note = (reason or '')[:500]
+            hidden = True
+    elif report.target_type == 'forum_post':
+        post = db.session.get(ForumPost, report.target_id)
+        if post and not post.is_hidden:
+            title = post.title or title
+            post.is_hidden = True
+            post.hidden_at = datetime.utcnow()
+            post.hidden_by_id = admin.id if admin else None
+            post.hidden_reason = (reason or '')[:255]
+            hidden = True
+    elif report.target_type == 'forum_comment':
+        comment = db.session.get(ForumComment, report.target_id)
+        if comment and not comment.is_hidden:
+            title = title or (comment.body or '')[:80]
+            comment.is_hidden = True
+            comment.hidden_at = datetime.utcnow()
+            comment.hidden_by_id = admin.id if admin else None
+            comment.hidden_reason = (reason or '')[:255]
+            hidden = True
+    elif report.target_type == 'hub_comment':
+        comment = db.session.get(ContentComment, report.target_id)
+        if comment and not comment.is_hidden:
+            title = title or (comment.body or '')[:80]
+            comment.is_hidden = True
+            comment.hidden_at = datetime.utcnow()
+            comment.hidden_by_id = admin.id if admin else None
+            hidden = True
+    if hidden and title:
+        record_deletion(admin, report.target_type, title, reason)
+    return title if hidden else ''
+
+
+def warning_count(user_id):
+    return UserWarning.query.filter(UserWarning.user_id == user_id).count()
+
+
+def warn_user(user, reason, admin, report_id=None):
+    """记录一条警告；累计满 3 次时自动生成一条待处理的封禁评估举报。"""
+    db.session.add(UserWarning(
+        user_id=user.id,
+        reason=(reason or '')[:1000],
+        report_id=report_id,
+        issued_by_id=admin.id if admin else None,
+    ))
+    db.session.flush()
+    count = warning_count(user.id)
+    if count >= 3 and user.role != 'admin':
+        exists = Report.query.filter(
+            Report.target_author_id == user.id,
+            Report.status == 'pending',
+            Report.reason.like('警告累计%'),
+        ).first()
+        if not exists:
+            history = UserWarning.query.filter_by(user_id=user.id).order_by(UserWarning.created_at).all()
+            evidence = '\n'.join(
+                f'[{w.created_at.strftime("%Y-%m-%d")}] {w.reason}' for w in history if w.reason
+            )
+            create_report(
+                'forum_post', 0,
+                reason=f'警告累计 {count} 次：请审核是否封禁 {user.username}',
+                reporter_id=None,
+                author_id=user.id,
+                title=f'{user.username} 的封禁评估',
+                evidence=evidence or '累计三次警告',
+            )
+    return count
+
+
 def record_edit(editor, page, reason):
     db.session.add(EditRecord(
         page_id=page.id,
@@ -496,45 +576,5 @@ def auto_moderate_command(force_scan):
     )
 
 
-@click.command('ensure-admins')
-@with_appcontext
-def ensure_admins_command():
-    """预置 admin1 / admin2（密码取 ADMIN1_PASSWORD / ADMIN2_PASSWORD，未提供则随机生成并输出）。"""
-    max_admins = int(current_app.config.get('ADMIN_MAX_COUNT', 5))
-    for username, env_key in (('admin1', 'ADMIN1_PASSWORD'), ('admin2', 'ADMIN2_PASSWORD')):
-        existing = User.query.filter(func_lower(username)).first()
-        if existing:
-            if existing.role != 'admin':
-                click.echo(f'EXISTS {username} 已存在但不是管理员，未做修改')
-            else:
-                click.echo(f'EXISTS {username} 已是管理员')
-            continue
-        if User.query.filter_by(role='admin').count() >= max_admins:
-            click.echo(f'SKIP {username} 管理员数量已达上限 {max_admins}')
-            continue
-        password = (os.environ.get(env_key) or '').strip()
-        generated = not password
-        if generated:
-            password = secrets.token_urlsafe(9)
-        user = User(
-            username=username,
-            email=f'{username}@ecic.local',
-            role='admin',
-            nickname=username,
-            created_at=datetime.utcnow(),
-        )
-        user.set_password(password)
-        db.session.add(user)
-        db.session.commit()
-        prefix = 'CREATED_PASSWORD' if generated else 'CREATED'
-        click.echo(f'{prefix} {username} {password}')
-
-
-def func_lower(value):
-    from sqlalchemy import func
-    return func.lower(User.username) == value.lower()
-
-
 def register_cli(app):
     app.cli.add_command(auto_moderate_command)
-    app.cli.add_command(ensure_admins_command)

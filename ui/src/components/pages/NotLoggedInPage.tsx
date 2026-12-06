@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/contexts/AuthContext';
 import { getIdentityCapabilities } from '@/lib/identity';
-import { login } from '@/services/api';
+import { clearSavedLogin, login, readSavedLogin, saveLogin } from '@/services/api';
 
 type LoginState = {
   from?: { pathname?: string; search?: string };
@@ -28,8 +28,10 @@ export function NotLoggedInPage() {
   const destination = readDestination(state);
   const adminRequired = Boolean(state?.adminRequired);
 
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(() => readSavedLogin()?.username ?? '');
   const [password, setPassword] = useState('');
+  const [keepUsername, setKeepUsername] = useState(() => Boolean(readSavedLogin()));
+  const [remember, setRemember] = useState(() => readSavedLogin()?.remember ?? false);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -39,11 +41,16 @@ export function NotLoggedInPage() {
     if (submitting) return;
     setError('');
     setSubmitting(true);
-    const result = await login(username.trim(), password);
+    const result = await login(username.trim(), password, { remember });
     if (!result.success) {
       setError(result.error || '账号或密码错误。');
       setSubmitting(false);
       return;
+    }
+    if (keepUsername) {
+      saveLogin({ username: username.trim(), remember });
+    } else {
+      clearSavedLogin();
     }
     const nextIdentity = getIdentityCapabilities(await refresh(true));
     if (!nextIdentity.canWrite) {
@@ -170,6 +177,36 @@ export function NotLoggedInPage() {
                       </button>
                     </div>
                   </label>
+
+                  <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#6f6657] transition-colors hover:text-[#3b362e] dark:text-[#aea391] dark:hover:text-[#dfdad0]">
+                      <input
+                        type="checkbox"
+                        checked={keepUsername}
+                        onChange={(event) => setKeepUsername(event.target.checked)}
+                        className="h-3.5 w-3.5 accent-[#1d1b17] dark:accent-[#f0ece6]"
+                      />
+                      记住账号
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2 text-[12px] text-[#6f6657] transition-colors hover:text-[#3b362e] dark:text-[#aea391] dark:hover:text-[#dfdad0]">
+                      <input
+                        type="checkbox"
+                        checked={remember}
+                        onChange={(event) => setRemember(event.target.checked)}
+                        className="h-3.5 w-3.5 accent-[#1d1b17] dark:accent-[#f0ece6]"
+                      />
+                      30 天内自动登录
+                    </label>
+                  </div>
+                  {(keepUsername || remember) && (
+                    <p className="text-[11px] leading-5 text-[#918673] dark:text-[#988e7c]">
+                      {keepUsername && remember
+                        ? '本机仅记住账号，不保存明文密码；30 天内打开网站保持登录。'
+                        : keepUsername
+                          ? '本机仅记住账号，不保存明文密码；如需保存密码请使用浏览器自带密码管理。'
+                          : '30 天内打开网站保持登录，本机不保存密码。'}
+                    </p>
+                  )}
 
                   {error && (
                     <div className="border-l-2 border-[#98402F] pl-3 text-[11px] leading-5 text-[#8B3A2B] dark:text-[#D99A87]">
